@@ -1,0 +1,142 @@
+"""v1 路由：只做校验、调用内核、序列化与错误映射（不写公式）。"""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, Query
+
+from ...core import duct, metadata, moist_air, refrigerant, state, steam, water_pipe
+from . import schemas
+
+router = APIRouter()
+
+
+def _with_meta(payload: dict) -> dict:
+    return {**payload, "versions": metadata.versions()}
+
+
+@router.get("/health", summary="健康检查：程序版本、数据版本、物性库版本")
+def health() -> dict:
+    return metadata.health()
+
+
+@router.get("/meta", summary="单位换算表、工质清单、规格系列与默认参数")
+def meta() -> dict:
+    return metadata.meta()
+
+
+@router.post("/units/convert", summary="单位换算（前端唯一换算来源）")
+def convert(req: schemas.UnitConvertRequest) -> dict:
+    value = metadata.convert(req.value, req.quantity, req.from_unit, req.to_unit)
+    return _with_meta({"value": value, "quantity": req.quantity,
+                       "from_unit": req.from_unit, "to_unit": req.to_unit})
+
+
+@router.post("/state/point", summary="通用状态点计算（湿空气 / 制冷剂 / 水 / 蒸汽）")
+def state_point(req: schemas.StatePointRequest) -> dict:
+    result = state.state_point(
+        req.medium, req.pair, req.values,
+        p_atm_pa=req.p_atm_pa, fluid=req.fluid, reference=req.reference,
+    )
+    return _with_meta(result)
+
+
+@router.post("/moistair/state", summary="湿空气状态点（任意两个独立参数）")
+def moistair_state(req: schemas.MoistAirStateRequest) -> dict:
+    a = req.values[req.pair[0]] - 273.15 if req.pair[0] in ("t", "tw", "tdp") else req.values[req.pair[0]]
+    b = req.values[req.pair[1]] - 273.15 if req.pair[1] in ("t", "tw", "tdp") else req.values[req.pair[1]]
+    return _with_meta(moist_air.state_point(req.pair, a, b, p_pa=req.p_pa))
+
+
+@router.post("/moistair/reverse", summary="状态点反查（FR-302）：由 h 与另一参数求全部温度解")
+def moistair_reverse(req: schemas.MoistAirReverseRequest) -> dict:
+    value = req.value
+    if req.other == "tdp":
+        value = value - 273.15
+    solutions = moist_air.reverse_temperature(req.h_jkg, req.other, value, p_pa=req.p_pa)
+    return _with_meta({"solutions": solutions, "count": len(solutions),
+                       "source": moist_air.SOURCE})
+
+
+@router.post("/refrigerant/saturation", summary="制冷剂饱和性质（FR-201）")
+def refrigerant_saturation(req: schemas.RefrigerantSaturationRequest) -> dict:
+    if req.by == "temperature":
+        result = refrigerant.saturation_at_temperature(req.fluid, req.value, req.reference)
+    else:
+        result = refrigerant.saturation_at_pressure(req.fluid, req.value, req.reference)
+    return _with_meta(result)
+
+
+@router.post("/refrigerant/superheated", summary="制冷剂过热蒸汽（FR-202）")
+def refrigerant_superheated(req: schemas.RefrigerantSuperheatedRequest) -> dict:
+    return _with_meta(refrigerant.superheated(req.fluid, req.p_pa, req.t_k, req.reference))
+
+
+@router.post("/refrigerant/two_phase", summary="制冷剂两相区（FR-203）")
+def refrigerant_two_phase(req: schemas.RefrigerantTwoPhaseRequest) -> dict:
+    return _with_meta(refrigerant.two_phase(
+        req.fluid, p_pa=req.p_pa, t_k=req.t_k, h_jkg=req.h_jkg, x=req.x, reference=req.reference,
+    ))
+
+
+@router.post("/refrigerant/pt_table", summary="制冷剂饱和 P-T 对照表（FR-204）")
+def refrigerant_pt_table(req: schemas.RefrigerantTableRequest) -> dict:
+    return _with_meta(refrigerant.pt_table(
+        req.fluid, req.by, req.start, req.end, req.step, req.reference,
+    ))
+
+
+@router.post("/duct/size", summary="风管规格选型（FR-401）")
+def duct_size(req: schemas.DuctSizeRequest) -> dict:
+    return _with_meta(duct.size_duct(
+        req.q_m3s, req.shape, req.v_mps, req.rm_pam, req.snap,
+        req.material, req.pressure_class, req.t_k - 273.15, req.p_pa, req.roughness_mm,
+    ))
+
+
+@router.post("/duct/friction", summary="风管比摩阻与三量反查（FR-402、FR-403）")
+def duct_friction(req: schemas.DuctFrictionRequest) -> dict:
+    return _with_meta(duct.duct_friction(
+        req.q_m3s, req.v_mps, req.d_m, req.rm_pam, req.shape, req.a_m, req.b_m,
+        req.material, req.t_k - 273.15, req.p_pa, req.roughness_mm,
+    ))
+
+
+@router.post("/water/flow", summary="冷热量—水流量—温差换算（FR-502）")
+def water_flow(req: schemas.WaterFlowRequest) -> dict:
+    return _with_meta(water_pipe.heat_flow_conversion(
+        req.q_kw, req.g_m3h, req.dt_k,
+        None if req.t_mean_k is None else req.t_mean_k - 273.15, req.usage,
+    ))
+
+
+@router.post("/water/pipe", summary="水管比摩阻与管径选型（FR-503）")
+def water_pipe_size(req: schemas.WaterPipeRequest) -> dict:
+    return _with_meta(water_pipe.size_pipe(
+        req.q_m3s, req.material, req.v_mps, req.rm_pam, req.usage, req.snap,
+        None if req.t_k is None else req.t_k - 273.15,
+    ))
+
+
+@router.post("/water/properties", summary="水物性（FR-501，P1）")
+def water_properties(req: schemas.WaterPropertiesRequest) -> dict:
+    return _with_meta(water_pipe.water_properties(req.t_c, req.p_pa))
+
+
+@router.get("/water/properties", summary="水物性查询（GET 便捷入口）")
+def water_properties_get(t_c: float = Query(..., description="℃"), p_pa: float = 101325.0) -> dict:
+    return _with_meta(water_pipe.water_properties(t_c, p_pa))
+
+
+@router.post("/steam/saturation", summary="饱和水蒸气表（FR-601，P1）")
+def steam_saturation(req: schemas.SteamSaturationRequest) -> dict:
+    if req.by == "temperature":
+        result = steam.saturation_at_temperature(req.value)
+    else:
+        result = steam.saturation_at_pressure(req.value)
+    return _with_meta(result)
+
+
+@router.post("/steam/state", summary="水/水蒸气状态点")
+def steam_state(req: schemas.SteamStateRequest) -> dict:
+    result = state.state_point("steam", req.pair, req.values)
+    return _with_meta(result)

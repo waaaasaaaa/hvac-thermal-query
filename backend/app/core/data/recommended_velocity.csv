@@ -1,0 +1,13 @@
+category,label,min_mps,max_mps
+duct,主干管,5.0,8.0
+duct,支管,2.0,5.0
+duct,送风口,2.5,5.0
+duct,回风口,2.0,4.5
+duct,排风管,5.0,8.0
+duct,除尘管,14.0,23.0
+water,冷冻水,1.5,2.5
+water,冷却水,1.5,2.5
+water,热水,1.0,2.0
+water,水泵吸水管,0.8,1.2
+steam,饱和蒸汽,20.0,40.0
+steam,过热蒸汽,30.0,60.0

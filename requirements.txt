@@ -1,0 +1,4 @@
+# 运行时依赖（V1.0）
+CoolProp==8.1.0
+fastapi>=0.115
+uvicorn>=0.30

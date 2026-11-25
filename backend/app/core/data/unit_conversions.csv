@@ -1,0 +1,51 @@
+quantity,unit,symbol,scale,offset,note
+pressure,Pa,Pa,1,0,SI 基本单位
+pressure,kPa,kPa,1000,0,
+pressure,MPa,MPa,1000000,0,
+pressure,bar,bar,100000,0,
+pressure,mmH2O,mmH₂O,9.80665,0,4 ℃ 水柱
+pressure,mmHg,mmHg,133.322387,0,
+pressure,kgf/cm2,kgf/cm²,98066.5,0,工程大气压
+temperature,C,℃,1,273.15,绝对温度换算到 K
+temperature,K,K,1,0,
+temperature,F,℉,0.5555555555555556,255.3722222222222,
+temperature_difference,K,K,1,0,温差
+temperature_difference,C,℃,1,0,温差
+temperature_difference,F,℉,0.5555555555555556,0,温差
+energy_specific,J/kg,J/kg,1,0,比焓/比熵基准单位
+energy_specific,kJ/kg,kJ/kg,1000,0,
+energy_specific,kcal/kg,kcal/kg,4186.8,0,
+power,W,W,1,0,
+power,kW,kW,1000,0,
+power,RT,RT（美制）,3516.85284,0,1 冷吨 = 3.517 kW（美制）
+power,RT_JP,RT（日制）,3861,0,1 冷吨 = 3.861 kW（日制）
+power,hp,匹（冷）,2500,0,常用“1 匹 ≈ 2500 W 冷量”
+power,kcal/h,kcal/h,1.163,0,
+power,BTU/h,BTU/h,0.29307107,0,
+flow_volume,m3/s,m³/s,1,0,
+flow_volume,m3/h,m³/h,0.0002777777777777778,0,
+flow_volume,L/s,L/s,0.001,0,
+flow_volume,CFM,CFM,0.00047194745,0,ft³/min
+velocity,m/s,m/s,1,0,
+velocity,m/min,m/min,0.016666666666666666,0,
+velocity,ft/min,ft/min,0.00508,0,
+length,m,m,1,0,
+length,mm,mm,0.001,0,
+length,in,inch,0.0254,0,
+mass_flow,kg/s,kg/s,1,0,
+mass_flow,kg/h,kg/h,0.0002777777777777778,0,
+humidity_ratio,kg/kg,kg/kg,1,0,
+humidity_ratio,g/kg,g/kg,0.001,0,
+resistance_per_length,Pa/m,Pa/m,1,0,
+resistance_per_length,mmH2O/m,mmH₂O/m,9.80665,0,
+resistance_per_length,Pa/ft,Pa/ft,3.280839895,0,
+volume,m3,m³,1,0,
+volume,L,L,0.001,0,
+area,m2,m²,1,0,
+area,mm2,mm²,0.000001,0,
+density,kg/m3,kg/m³,1,0,
+entropy_specific,J/(kg·K),J/(kg·K),1,0,比熵
+entropy_specific,kJ/(kg·K),kJ/(kg·K),1000,0,
+entropy_specific,kcal/(kg·K),kcal/(kg·K),4186.8,0,
+percent,%,%,1,0,相对湿度
+fraction,-,-,1,0,干度 / 无量纲

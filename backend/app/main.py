@@ -1,0 +1,135 @@
+"""应用装配：挂载 /api/v1、错误映射、托管前端静态文件（BE-05、BE-09）。"""
+
+from __future__ import annotations
+
+import logging
+import os
+import socket
+import sys
+import threading
+import webbrowser
+from pathlib import Path
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
+
+from .api.v1.routes import router as v1_router
+from .core import dataset, metadata
+from .core.errors import DomainError
+
+log = logging.getLogger("hvac")
+
+
+def _setup_logging() -> None:
+    """本地滚动日志，只记错误与版本信息，不记工况数值（PRD 12.7）。"""
+    if getattr(_setup_logging, "_done", False):
+        return
+    _setup_logging._done = True
+    try:
+        from logging.handlers import RotatingFileHandler
+
+        base = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "HVACThermoQuery"
+        base.mkdir(parents=True, exist_ok=True)
+        handler = RotatingFileHandler(base / "app.log", maxBytes=1_000_000, backupCount=3, encoding="utf-8")
+        handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+        handler.setLevel(logging.ERROR)
+        log.addHandler(handler)
+        log.setLevel(logging.ERROR)
+        log.propagate = False
+    except Exception:
+        pass
+
+
+def frontend_dir() -> Path:
+    """开发态取仓库 frontend/；打包后取 exe 同级的 frontend/ 或 _MEIPASS。"""
+    if getattr(sys, "frozen", False):
+        candidates = [
+            Path(getattr(sys, "_MEIPASS", "")) / "frontend",
+            Path(sys.executable).resolve().parent / "frontend",
+        ]
+        for c in candidates:
+            if c.exists():
+                return c
+        return candidates[-1]
+    return Path(__file__).resolve().parents[2] / "frontend"
+
+
+def create_app() -> FastAPI:
+    _setup_logging()
+    try:
+        dataset.validate()
+    except DomainError as exc:
+        raise RuntimeError(f"工程数据校验失败：{exc.message}") from exc
+    app = FastAPI(
+        title="暖通热力参数查询 API",
+        version=metadata.APP_VERSION,
+        description=(
+            "本地离线暖通热力参数查询工具。入参出参一律 SI 基本单位；"
+            "失败统一返回 HTTP 422 与 {code, message, detail}。"
+        ),
+        docs_url="/api/docs",
+        redoc_url=None,
+        openapi_url="/api/openapi.json",
+    )
+    app.include_router(v1_router, prefix="/api/v1")
+
+    @app.exception_handler(DomainError)
+    async def domain_error_handler(request: Request, exc: DomainError) -> JSONResponse:
+        return JSONResponse(status_code=422, content=exc.to_dict())
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_error_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
+        return JSONResponse(
+            status_code=422,
+            content={
+                "code": "VALIDATION_ERROR",
+                "message": "请求参数不合法，请检查字段类型与必填项",
+                "detail": exc.errors(),
+            },
+        )
+
+    @app.exception_handler(Exception)
+    async def unhandled_error_handler(request: Request, exc: Exception) -> JSONResponse:
+        # NFR-07：非法输入不崩溃；未预期异常也要给出可读信息
+        log.exception("未处理异常：%s %s", request.method, request.url.path)
+        return JSONResponse(
+            status_code=500,
+            content={"code": "INTERNAL_ERROR", "message": f"程序内部错误：{exc}", "detail": None},
+        )
+
+    fe = frontend_dir()
+    if fe.exists():
+        app.mount("/", StaticFiles(directory=str(fe), html=True), name="frontend")
+    else:
+        @app.get("/")
+        def root_without_frontend() -> dict:
+            return {"message": "前端目录不存在，API 与 /api/docs 仍可用", "docs": "/api/docs"}
+
+    return app
+
+
+app = create_app()
+
+
+def _free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return int(s.getsockname()[1])
+
+
+def serve(port: int = 0, open_browser: bool = True) -> None:
+    import uvicorn
+
+    if port <= 0:
+        port = _free_port()
+    url = f"http://127.0.0.1:{port}/"
+    print(f"暖通热力参数查询已启动：{url}  （接口文档 {url}api/docs）")
+    if open_browser:
+        threading.Timer(1.2, lambda: webbrowser.open(url)).start()
+    uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning")
+
+
+if __name__ == "__main__":
+    serve(port=8765, open_browser=False)

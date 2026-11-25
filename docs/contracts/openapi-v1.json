@@ -1,0 +1,1485 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "暖通热力参数查询 API",
+    "description": "本地离线暖通热力参数查询工具。入参出参一律 SI 基本单位；失败统一返回 HTTP 422 与 {code, message, detail}。",
+    "version": "1.0.0"
+  },
+  "paths": {
+    "/api/v1/health": {
+      "get": {
+        "summary": "健康检查：程序版本、数据版本、物性库版本",
+        "operationId": "health_api_v1_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Health Api V1 Health Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/meta": {
+      "get": {
+        "summary": "单位换算表、工质清单、规格系列与默认参数",
+        "operationId": "meta_api_v1_meta_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Meta Api V1 Meta Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/units/convert": {
+      "post": {
+        "summary": "单位换算（前端唯一换算来源）",
+        "operationId": "convert_api_v1_units_convert_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UnitConvertRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Convert Api V1 Units Convert Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/state/point": {
+      "post": {
+        "summary": "通用状态点计算（湿空气 / 制冷剂 / 水 / 蒸汽）",
+        "operationId": "state_point_api_v1_state_point_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StatePointRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response State Point Api V1 State Point Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/moistair/state": {
+      "post": {
+        "summary": "湿空气状态点（任意两个独立参数）",
+        "operationId": "moistair_state_api_v1_moistair_state_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MoistAirStateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Moistair State Api V1 Moistair State Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/moistair/reverse": {
+      "post": {
+        "summary": "状态点反查（FR-302）：由 h 与另一参数求全部温度解",
+        "operationId": "moistair_reverse_api_v1_moistair_reverse_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MoistAirReverseRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Moistair Reverse Api V1 Moistair Reverse Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/refrigerant/saturation": {
+      "post": {
+        "summary": "制冷剂饱和性质（FR-201）",
+        "operationId": "refrigerant_saturation_api_v1_refrigerant_saturation_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefrigerantSaturationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Refrigerant Saturation Api V1 Refrigerant Saturation Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/refrigerant/superheated": {
+      "post": {
+        "summary": "制冷剂过热蒸汽（FR-202）",
+        "operationId": "refrigerant_superheated_api_v1_refrigerant_superheated_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefrigerantSuperheatedRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Refrigerant Superheated Api V1 Refrigerant Superheated Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/refrigerant/two_phase": {
+      "post": {
+        "summary": "制冷剂两相区（FR-203）",
+        "operationId": "refrigerant_two_phase_api_v1_refrigerant_two_phase_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefrigerantTwoPhaseRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Refrigerant Two Phase Api V1 Refrigerant Two Phase Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/refrigerant/pt_table": {
+      "post": {
+        "summary": "制冷剂饱和 P-T 对照表（FR-204）",
+        "operationId": "refrigerant_pt_table_api_v1_refrigerant_pt_table_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefrigerantTableRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Refrigerant Pt Table Api V1 Refrigerant Pt Table Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/duct/size": {
+      "post": {
+        "summary": "风管规格选型（FR-401）",
+        "operationId": "duct_size_api_v1_duct_size_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DuctSizeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Duct Size Api V1 Duct Size Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/duct/friction": {
+      "post": {
+        "summary": "风管比摩阻与三量反查（FR-402、FR-403）",
+        "operationId": "duct_friction_api_v1_duct_friction_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DuctFrictionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Duct Friction Api V1 Duct Friction Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/water/flow": {
+      "post": {
+        "summary": "冷热量—水流量—温差换算（FR-502）",
+        "operationId": "water_flow_api_v1_water_flow_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WaterFlowRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Water Flow Api V1 Water Flow Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/water/pipe": {
+      "post": {
+        "summary": "水管比摩阻与管径选型（FR-503）",
+        "operationId": "water_pipe_size_api_v1_water_pipe_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WaterPipeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Water Pipe Size Api V1 Water Pipe Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/water/properties": {
+      "post": {
+        "summary": "水物性（FR-501，P1）",
+        "operationId": "water_properties_api_v1_water_properties_post",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WaterPropertiesRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Water Properties Api V1 Water Properties Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "summary": "水物性查询（GET 便捷入口）",
+        "operationId": "water_properties_get_api_v1_water_properties_get",
+        "parameters": [
+          {
+            "name": "t_c",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "number",
+              "description": "℃",
+              "title": "T C"
+            },
+            "description": "℃"
+          },
+          {
+            "name": "p_pa",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "default": 101325.0,
+              "title": "P Pa"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Water Properties Get Api V1 Water Properties Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/steam/saturation": {
+      "post": {
+        "summary": "饱和水蒸气表（FR-601，P1）",
+        "operationId": "steam_saturation_api_v1_steam_saturation_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SteamSaturationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Steam Saturation Api V1 Steam Saturation Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/steam/state": {
+      "post": {
+        "summary": "水/水蒸气状态点",
+        "operationId": "steam_state_api_v1_steam_state_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SteamStateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Steam State Api V1 Steam State Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "DuctFrictionRequest": {
+        "properties": {
+          "q_m3s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Q M3S"
+          },
+          "v_mps": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "V Mps"
+          },
+          "d_m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "D M"
+          },
+          "rm_pam": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rm Pam"
+          },
+          "shape": {
+            "type": "string",
+            "enum": [
+              "round",
+              "rect"
+            ],
+            "title": "Shape",
+            "default": "round"
+          },
+          "a_m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "A M"
+          },
+          "b_m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "B M"
+          },
+          "material": {
+            "type": "string",
+            "title": "Material",
+            "default": "镀锌钢板"
+          },
+          "t_k": {
+            "type": "number",
+            "title": "T K",
+            "default": 293.15
+          },
+          "p_pa": {
+            "type": "number",
+            "title": "P Pa",
+            "default": 101325.0
+          },
+          "roughness_mm": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Roughness Mm"
+          }
+        },
+        "type": "object",
+        "title": "DuctFrictionRequest"
+      },
+      "DuctSizeRequest": {
+        "properties": {
+          "q_m3s": {
+            "type": "number",
+            "title": "Q M3S"
+          },
+          "shape": {
+            "type": "string",
+            "enum": [
+              "round",
+              "rect"
+            ],
+            "title": "Shape",
+            "default": "round"
+          },
+          "v_mps": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "V Mps"
+          },
+          "rm_pam": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rm Pam"
+          },
+          "snap": {
+            "type": "string",
+            "enum": [
+              "up",
+              "down",
+              "nearest"
+            ],
+            "title": "Snap",
+            "default": "up"
+          },
+          "material": {
+            "type": "string",
+            "title": "Material",
+            "default": "镀锌钢板"
+          },
+          "pressure_class": {
+            "type": "string",
+            "enum": [
+              "low",
+              "medium",
+              "high"
+            ],
+            "title": "Pressure Class",
+            "default": "medium"
+          },
+          "t_k": {
+            "type": "number",
+            "title": "T K",
+            "default": 293.15
+          },
+          "p_pa": {
+            "type": "number",
+            "title": "P Pa",
+            "default": 101325.0
+          },
+          "roughness_mm": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Roughness Mm"
+          }
+        },
+        "type": "object",
+        "required": [
+          "q_m3s"
+        ],
+        "title": "DuctSizeRequest"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "MoistAirReverseRequest": {
+        "properties": {
+          "h_jkg": {
+            "type": "number",
+            "title": "H Jkg"
+          },
+          "other": {
+            "type": "string",
+            "enum": [
+              "w",
+              "rh",
+              "tdp",
+              "pv"
+            ],
+            "title": "Other"
+          },
+          "value": {
+            "type": "number",
+            "title": "Value"
+          },
+          "p_pa": {
+            "type": "number",
+            "title": "P Pa",
+            "default": 101325.0
+          }
+        },
+        "type": "object",
+        "required": [
+          "h_jkg",
+          "other",
+          "value"
+        ],
+        "title": "MoistAirReverseRequest"
+      },
+      "MoistAirStateRequest": {
+        "properties": {
+          "pair": {
+            "prefixItems": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "type": "array",
+            "maxItems": 2,
+            "minItems": 2,
+            "title": "Pair"
+          },
+          "values": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object",
+            "title": "Values"
+          },
+          "p_pa": {
+            "type": "number",
+            "title": "P Pa",
+            "default": 101325.0
+          }
+        },
+        "type": "object",
+        "required": [
+          "pair",
+          "values"
+        ],
+        "title": "MoistAirStateRequest"
+      },
+      "RefrigerantSaturationRequest": {
+        "properties": {
+          "fluid": {
+            "type": "string",
+            "title": "Fluid"
+          },
+          "by": {
+            "type": "string",
+            "enum": [
+              "temperature",
+              "pressure"
+            ],
+            "title": "By"
+          },
+          "value": {
+            "type": "number",
+            "title": "Value",
+            "description": "by=temperature 时为 K；by=pressure 时为 Pa"
+          },
+          "reference": {
+            "type": "string",
+            "title": "Reference",
+            "default": "IIR"
+          }
+        },
+        "type": "object",
+        "required": [
+          "fluid",
+          "by",
+          "value"
+        ],
+        "title": "RefrigerantSaturationRequest"
+      },
+      "RefrigerantSuperheatedRequest": {
+        "properties": {
+          "fluid": {
+            "type": "string",
+            "title": "Fluid"
+          },
+          "p_pa": {
+            "type": "number",
+            "title": "P Pa"
+          },
+          "t_k": {
+            "type": "number",
+            "title": "T K"
+          },
+          "reference": {
+            "type": "string",
+            "title": "Reference",
+            "default": "IIR"
+          }
+        },
+        "type": "object",
+        "required": [
+          "fluid",
+          "p_pa",
+          "t_k"
+        ],
+        "title": "RefrigerantSuperheatedRequest"
+      },
+      "RefrigerantTableRequest": {
+        "properties": {
+          "fluid": {
+            "type": "string",
+            "title": "Fluid"
+          },
+          "by": {
+            "type": "string",
+            "enum": [
+              "temperature",
+              "pressure"
+            ],
+            "title": "By"
+          },
+          "start": {
+            "type": "number",
+            "title": "Start"
+          },
+          "end": {
+            "type": "number",
+            "title": "End"
+          },
+          "step": {
+            "type": "number",
+            "title": "Step"
+          },
+          "reference": {
+            "type": "string",
+            "title": "Reference",
+            "default": "IIR"
+          }
+        },
+        "type": "object",
+        "required": [
+          "fluid",
+          "by",
+          "start",
+          "end",
+          "step"
+        ],
+        "title": "RefrigerantTableRequest"
+      },
+      "RefrigerantTwoPhaseRequest": {
+        "properties": {
+          "fluid": {
+            "type": "string",
+            "title": "Fluid"
+          },
+          "p_pa": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P Pa"
+          },
+          "t_k": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "T K"
+          },
+          "h_jkg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "H Jkg"
+          },
+          "x": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "X"
+          },
+          "reference": {
+            "type": "string",
+            "title": "Reference",
+            "default": "IIR"
+          }
+        },
+        "type": "object",
+        "required": [
+          "fluid"
+        ],
+        "title": "RefrigerantTwoPhaseRequest"
+      },
+      "StatePointRequest": {
+        "properties": {
+          "medium": {
+            "type": "string",
+            "enum": [
+              "moist_air",
+              "refrigerant",
+              "water",
+              "steam"
+            ],
+            "title": "Medium"
+          },
+          "pair": {
+            "prefixItems": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "type": "array",
+            "maxItems": 2,
+            "minItems": 2,
+            "title": "Pair"
+          },
+          "values": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object",
+            "title": "Values",
+            "description": "短键参数值，SI：温度 K、压力 Pa、比焓 J/kg、比熵 J/(kg·K)、含湿量 kg/kg、相对湿度 %、干度 -"
+          },
+          "fluid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fluid"
+          },
+          "reference": {
+            "type": "string",
+            "title": "Reference",
+            "default": "IIR"
+          },
+          "p_atm_pa": {
+            "type": "number",
+            "title": "P Atm Pa",
+            "default": 101325.0
+          }
+        },
+        "type": "object",
+        "required": [
+          "medium",
+          "pair",
+          "values"
+        ],
+        "title": "StatePointRequest"
+      },
+      "SteamSaturationRequest": {
+        "properties": {
+          "by": {
+            "type": "string",
+            "enum": [
+              "temperature",
+              "pressure"
+            ],
+            "title": "By"
+          },
+          "value": {
+            "type": "number",
+            "title": "Value",
+            "description": "by=temperature 时为 K；by=pressure 时为 Pa"
+          }
+        },
+        "type": "object",
+        "required": [
+          "by",
+          "value"
+        ],
+        "title": "SteamSaturationRequest"
+      },
+      "SteamStateRequest": {
+        "properties": {
+          "pair": {
+            "prefixItems": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "type": "array",
+            "maxItems": 2,
+            "minItems": 2,
+            "title": "Pair"
+          },
+          "values": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object",
+            "title": "Values"
+          }
+        },
+        "type": "object",
+        "required": [
+          "pair",
+          "values"
+        ],
+        "title": "SteamStateRequest"
+      },
+      "UnitConvertRequest": {
+        "properties": {
+          "value": {
+            "type": "number",
+            "title": "Value"
+          },
+          "quantity": {
+            "type": "string",
+            "title": "Quantity"
+          },
+          "from_unit": {
+            "type": "string",
+            "title": "From Unit"
+          },
+          "to_unit": {
+            "type": "string",
+            "title": "To Unit"
+          }
+        },
+        "type": "object",
+        "required": [
+          "value",
+          "quantity",
+          "from_unit",
+          "to_unit"
+        ],
+        "title": "UnitConvertRequest"
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      },
+      "WaterFlowRequest": {
+        "properties": {
+          "q_kw": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Q Kw"
+          },
+          "g_m3h": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "G M3H"
+          },
+          "dt_k": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dt K"
+          },
+          "t_mean_k": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "T Mean K"
+          },
+          "usage": {
+            "type": "string",
+            "enum": [
+              "chilled",
+              "cooled",
+              "hot"
+            ],
+            "title": "Usage",
+            "default": "chilled"
+          }
+        },
+        "type": "object",
+        "title": "WaterFlowRequest"
+      },
+      "WaterPipeRequest": {
+        "properties": {
+          "q_m3s": {
+            "type": "number",
+            "title": "Q M3S"
+          },
+          "material": {
+            "type": "string",
+            "title": "Material",
+            "default": "焊接钢管"
+          },
+          "v_mps": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "V Mps"
+          },
+          "rm_pam": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rm Pam"
+          },
+          "usage": {
+            "type": "string",
+            "enum": [
+              "chilled",
+              "cooled",
+              "hot"
+            ],
+            "title": "Usage",
+            "default": "chilled"
+          },
+          "snap": {
+            "type": "string",
+            "enum": [
+              "up",
+              "down",
+              "nearest"
+            ],
+            "title": "Snap",
+            "default": "up"
+          },
+          "t_k": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "T K"
+          }
+        },
+        "type": "object",
+        "required": [
+          "q_m3s"
+        ],
+        "title": "WaterPipeRequest"
+      },
+      "WaterPropertiesRequest": {
+        "properties": {
+          "t_c": {
+            "type": "number",
+            "title": "T C"
+          },
+          "p_pa": {
+            "type": "number",
+            "title": "P Pa",
+            "default": 101325.0
+          }
+        },
+        "type": "object",
+        "required": [
+          "t_c"
+        ],
+        "title": "WaterPropertiesRequest"
+      }
+    }
+  }
+}

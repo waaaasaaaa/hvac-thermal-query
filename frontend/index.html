@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>暖通热力参数查询</title>
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark">HVAC</span>
+      <span class="brand-title">暖通热力参数查询</span>
+      <span class="version" id="app-version"></span>
+    </div>
+    <div class="topbar-actions">
+      <span class="health" id="health" title="服务状态">连接中…</span>
+      <button class="btn ghost" id="btn-units" type="button">显示单位</button>
+      <button class="btn ghost" id="btn-site" type="button">现场模式</button>
+    </div>
+  </header>
+
+  <div class="layout">
+    <nav class="sidenav" id="sidenav" aria-label="工作流导航">
+      <button class="nav-item active" data-panel="state" type="button">状态点</button>
+      <button class="nav-item" data-panel="duct" type="button">风系统</button>
+      <button class="nav-item" data-panel="water" type="button">水系统</button>
+      <button class="nav-item" data-panel="refrig" type="button">制冷剂</button>
+      <button class="nav-item" data-panel="moistair" type="button">湿空气</button>
+      <button class="nav-item" data-panel="convert" type="button">单位换算</button>
+      <div class="nav-sep">规划中</div>
+      <button class="nav-item locked" data-panel="cycle" type="button">制冷循环 <span class="lock">未开放</span></button>
+      <button class="nav-item locked" data-panel="steam" type="button">蒸汽表 <span class="lock">V1.1</span></button>
+    </nav>
+
+    <main class="workspace">
+      <!-- 状态点 -->
+      <section class="panel active" id="panel-state">
+        <div class="panel-head">
+          <h2>状态点计算器</h2>
+          <p class="hint">选择介质与两个独立参数，输入即出。结果区固定显示介质、相区与焓基准。</p>
+        </div>
+        <div class="toolbar">
+          <div class="segmented" id="state-media" role="tablist"></div>
+          <label class="inline-field" id="state-fluid-wrap" hidden>
+            <span>工质</span>
+            <select id="state-fluid"></select>
+          </label>
+          <label class="inline-field" id="state-ref-wrap" hidden>
+            <span>焓基准</span>
+            <select id="state-reference"></select>
+          </label>
+        </div>
+        <div class="toolbar">
+          <span class="toolbar-label">参数对</span>
+          <div class="chips" id="state-pairs"></div>
+        </div>
+        <div class="fields" id="state-fields"></div>
+        <div class="errors" id="state-errors" aria-live="polite"></div>
+        <div class="results" id="state-results"></div>
+        <div class="export-bar" id="state-export"></div>
+      </section>
+
+      <!-- 风系统 -->
+      <section class="panel" id="panel-duct">
+        <div class="panel-head">
+          <h2>风系统</h2>
+          <p class="hint">按风速或比摩阻吸附标准规格；也可由三量反查（风量、风速、管径、比摩阻任选两个）。</p>
+        </div>
+        <div class="toolbar">
+          <div class="segmented" id="duct-mode">
+            <button class="seg active" data-mode="size" type="button">规格选型</button>
+            <button class="seg" data-mode="friction" type="button">比摩阻 / 反查</button>
+          </div>
+        </div>
+
+        <div id="duct-size-pane">
+          <div class="fields">
+            <label class="field">
+              <span>风量 Q</span>
+              <span class="input-unit"><input id="duct-q" type="number" step="any" placeholder="例如 10000"><select id="duct-q-unit"></select></span>
+            </label>
+            <label class="field">
+              <span>形状</span>
+              <select id="duct-shape"><option value="round">圆形</option><option value="rect">矩形</option></select>
+            </label>
+            <label class="field">
+              <span>选型依据</span>
+              <select id="duct-basis"><option value="v">按风速</option><option value="rm">按比摩阻</option></select>
+            </label>
+            <label class="field" id="duct-v-wrap">
+              <span>风速 v</span>
+              <span class="input-unit"><input id="duct-v" type="number" step="any" placeholder="例如 6"><select id="duct-v-unit"></select></span>
+            </label>
+            <label class="field" id="duct-rm-wrap" hidden>
+              <span>比摩阻 Rm</span>
+              <span class="input-unit"><input id="duct-rm" type="number" step="any" placeholder="例如 1.0"><select id="duct-rm-unit"></select></span>
+            </label>
+            <label class="field">
+              <span>吸附方式</span>
+              <select id="duct-snap"><option value="up">向上取整</option><option value="down">向下取整</option><option value="nearest">最接近</option></select>
+            </label>
+            <label class="field">
+              <span>材质</span>
+              <select id="duct-material"></select>
+            </label>
+            <label class="field">
+              <span>压力等级</span>
+              <select id="duct-pressure"><option value="low">低压（≤500 Pa）</option><option value="medium" selected>中压（500~1500 Pa）</option><option value="high">高压（1500~2500 Pa）</option></select>
+            </label>
+            <label class="field"><span>空气温度</span><span class="input-unit"><input id="duct-t" type="number" step="any"><select id="duct-t-unit"></select></span></label>
+            <label class="field"><span>大气压</span><span class="input-unit"><input id="duct-p" type="number" step="any"><select id="duct-p-unit"></select></span></label>
+            <label class="field"><span>绝对粗糙度（可选）</span><span class="input-unit"><input id="duct-k" type="number" step="any" placeholder="留空按材质"><select id="duct-k-unit"></select></span></label>
+          </div>
+          <div class="errors" id="duct-errors" aria-live="polite"></div>
+          <div class="results" id="duct-results"></div>
+          <div class="export-bar" id="duct-export"></div>
+        </div>
+
+        <div id="duct-friction-pane" hidden>
+          <p class="hint">风量 Q、风速 v、管径 d、比摩阻 Rm 中任意填两个，其余自动求出。矩形管请填写截面 a、b 与风量或风速。</p>
+          <div class="fields">
+            <label class="field"><span>形状</span><select id="fric-shape"><option value="round">圆形</option><option value="rect">矩形</option></select></label>
+            <label class="field"><span>风量 Q</span><span class="input-unit"><input id="fric-q" type="number" step="any"><select id="fric-q-unit"></select></span></label>
+            <label class="field"><span>风速 v</span><span class="input-unit"><input id="fric-v" type="number" step="any"><select id="fric-v-unit"></select></span></label>
+            <label class="field"><span>管径 d</span><span class="input-unit"><input id="fric-d" type="number" step="any"><select id="fric-d-unit"></select></span></label>
+            <label class="field"><span>比摩阻 Rm</span><span class="input-unit"><input id="fric-rm" type="number" step="any"><select id="fric-rm-unit"></select></span></label>
+            <label class="field" id="fric-a-wrap" hidden><span>截面 a</span><span class="input-unit"><input id="fric-a" type="number" step="any"><select id="fric-a-unit"></select></span></label>
+            <label class="field" id="fric-b-wrap" hidden><span>截面 b</span><span class="input-unit"><input id="fric-b" type="number" step="any"><select id="fric-b-unit"></select></span></label>
+            <label class="field"><span>材质</span><select id="fric-material"></select></label>
+            <label class="field"><span>空气温度</span><span class="input-unit"><input id="fric-t" type="number" step="any"><select id="fric-t-unit"></select></span></label>
+            <label class="field"><span>大气压</span><span class="input-unit"><input id="fric-p" type="number" step="any"><select id="fric-p-unit"></select></span></label>
+            <label class="field"><span>绝对粗糙度（可选）</span><span class="input-unit"><input id="fric-k" type="number" step="any" placeholder="留空按材质"><select id="fric-k-unit"></select></span></label>
+          </div>
+          <div class="errors" id="fric-errors" aria-live="polite"></div>
+          <div class="results" id="fric-results"></div>
+          <div class="export-bar" id="fric-export"></div>
+        </div>
+      </section>
+
+      <!-- 水系统 -->
+      <section class="panel" id="panel-water">
+        <div class="panel-head">
+          <h2>水系统</h2>
+          <p class="hint">冷热量—流量—温差换算，以及按流速或比摩阻选管径。水物性按 IAPWS-IF97 随温度修正。</p>
+        </div>
+        <div class="toolbar">
+          <div class="segmented" id="water-mode">
+            <button class="seg active" data-mode="flow" type="button">冷热量 / 流量</button>
+            <button class="seg" data-mode="pipe" type="button">管径选型</button>
+          </div>
+        </div>
+
+        <div id="water-flow-pane">
+          <div class="fields">
+            <label class="field"><span>用途</span><select id="wf-usage"><option value="chilled">冷冻水</option><option value="cooled">冷却水</option><option value="hot">热水</option></select></label>
+            <label class="field"><span>冷热量 Q</span><span class="input-unit"><input id="wf-q" type="number" step="any" placeholder="例如 100"><select id="wf-q-unit"></select></span></label>
+            <label class="field"><span>流量 G</span><span class="input-unit"><input id="wf-g" type="number" step="any" placeholder="例如 17.2"><select id="wf-g-unit"></select></span></label>
+            <label class="field"><span>温差 Δt</span><span class="input-unit"><input id="wf-dt" type="number" step="any" placeholder="例如 5"><select id="wf-dt-unit"></select></span></label>
+            <label class="field"><span>平均水温（可选）</span><span class="input-unit"><input id="wf-t" type="number" step="any" placeholder="留空按用途默认"><select id="wf-t-unit"></select></span></label>
+          </div>
+          <p class="hint">Q、G、Δt 任意填两个，第三个自动求出。</p>
+          <div class="errors" id="wf-errors" aria-live="polite"></div>
+          <div class="results" id="wf-results"></div>
+          <div class="export-bar" id="wf-export"></div>
+        </div>
+
+        <div id="water-pipe-pane" hidden>
+          <div class="fields">
+            <label class="field"><span>流量 G</span><span class="input-unit"><input id="wp-q" type="number" step="any" placeholder="例如 17.2"><select id="wp-q-unit"></select></span></label>
+            <label class="field"><span>管材</span><select id="wp-material"></select></label>
+            <label class="field"><span>选型依据</span><select id="wp-basis"><option value="v">按流速</option><option value="rm">按比摩阻</option></select></label>
+            <label class="field" id="wp-v-wrap"><span>流速 v</span><span class="input-unit"><input id="wp-v" type="number" step="any" placeholder="例如 2.0"><select id="wp-v-unit"></select></span></label>
+            <label class="field" id="wp-rm-wrap" hidden><span>比摩阻 Rm</span><span class="input-unit"><input id="wp-rm" type="number" step="any" placeholder="例如 200"><select id="wp-rm-unit"></select></span></label>
+            <label class="field"><span>用途</span><select id="wp-usage"><option value="chilled">冷冻水</option><option value="cooled">冷却水</option><option value="hot">热水</option></select></label>
+            <label class="field"><span>吸附方式</span><select id="wp-snap"><option value="up">向上取整</option><option value="down">向下取整</option><option value="nearest">最接近</option></select></label>
+          </div>
+          <div class="errors" id="wp-errors" aria-live="polite"></div>
+          <div class="results" id="wp-results"></div>
+          <div class="export-bar" id="wp-export"></div>
+        </div>
+      </section>
+
+      <!-- 制冷剂 -->
+      <section class="panel" id="panel-refrig">
+        <div class="panel-head">
+          <h2>制冷剂</h2>
+          <p class="hint">物性由状态方程实时计算，不查预生成表。混合物区分泡点与露点，结果标注焓基准。</p>
+        </div>
+        <div class="toolbar">
+          <div class="segmented" id="refrig-mode">
+            <button class="seg active" data-mode="sat" type="button">饱和性质</button>
+            <button class="seg" data-mode="super" type="button">过热</button>
+            <button class="seg" data-mode="two" type="button">两相区</button>
+            <button class="seg" data-mode="table" type="button">P-T 对照表</button>
+          </div>
+          <label class="inline-field"><span>工质</span><select id="ref-fluid"></select></label>
+          <label class="inline-field"><span>焓基准</span><select id="ref-reference"></select></label>
+        </div>
+
+        <div id="refrig-sat-pane">
+          <div class="fields">
+            <label class="field"><span>基准</span><select id="rs-by"><option value="temperature">温度</option><option value="pressure">压力</option></select></label>
+            <label class="field"><span>数值</span><span class="input-unit"><input id="rs-value" type="number" step="any"><select id="rs-value-unit"></select></span></label>
+          </div>
+          <div class="errors" id="rs-errors" aria-live="polite"></div>
+          <div class="results" id="rs-results"></div>
+          <div class="export-bar" id="rs-export"></div>
+        </div>
+
+        <div id="refrig-super-pane" hidden>
+          <div class="fields">
+            <label class="field"><span>压力 P</span><span class="input-unit"><input id="rsup-p" type="number" step="any"><select id="rsup-p-unit"></select></span></label>
+            <label class="field"><span>温度 T</span><span class="input-unit"><input id="rsup-t" type="number" step="any"><select id="rsup-t-unit"></select></span></label>
+          </div>
+          <div class="errors" id="rsup-errors" aria-live="polite"></div>
+          <div class="results" id="rsup-results"></div>
+          <div class="export-bar" id="rsup-export"></div>
+        </div>
+
+        <div id="refrig-two-pane" hidden>
+          <div class="toolbar">
+            <div class="segmented" id="rtwo-basis">
+              <button class="seg active" data-basis="x" type="button">压力 + 干度</button>
+              <button class="seg" data-basis="h" type="button">压力 + 焓</button>
+            </div>
+          </div>
+          <div class="fields">
+            <label class="field"><span>压力 P</span><span class="input-unit"><input id="rtwo-p" type="number" step="any"><select id="rtwo-p-unit"></select></span></label>
+            <label class="field" id="rtwo-x-wrap"><span>干度 x</span><input id="rtwo-x" type="number" step="0.01" min="0" max="1" placeholder="0 ~ 1"></label>
+            <label class="field" id="rtwo-h-wrap" hidden><span>比焓 h</span><span class="input-unit"><input id="rtwo-h" type="number" step="any"><select id="rtwo-h-unit"></select></span></label>
+          </div>
+          <div class="errors" id="rtwo-errors" aria-live="polite"></div>
+          <div class="results" id="rtwo-results"></div>
+          <div class="export-bar" id="rtwo-export"></div>
+        </div>
+
+        <div id="refrig-table-pane" hidden>
+          <div class="fields">
+            <label class="field"><span>方向</span><select id="rtab-by"><option value="temperature">按温度</option><option value="pressure">按压力</option></select></label>
+            <label class="field"><span>起始</span><span class="input-unit"><input id="rtab-start" type="number" step="any"><select id="rtab-start-unit"></select></span></label>
+            <label class="field"><span>终止</span><span class="input-unit"><input id="rtab-end" type="number" step="any"><select id="rtab-end-unit"></select></span></label>
+            <label class="field"><span>步长</span><span class="input-unit"><input id="rtab-step" type="number" step="any"><select id="rtab-step-unit"></select></span></label>
+          </div>
+          <div class="errors" id="rtab-errors" aria-live="polite"></div>
+          <div class="results" id="rtab-results"></div>
+          <div class="export-bar" id="rtab-export"></div>
+        </div>
+      </section>
+
+      <!-- 湿空气 -->
+      <section class="panel" id="panel-moistair">
+        <div class="panel-head">
+          <h2>湿空气</h2>
+          <p class="hint">ASHRAE 湿空气模型，饱和线采用 Hyland-Wexler 公式；φ 超过 100% 时提示过饱和但不报错。</p>
+        </div>
+        <div class="toolbar">
+          <div class="segmented" id="ma-mode">
+            <button class="seg active" data-mode="state" type="button">状态点</button>
+            <button class="seg" data-mode="reverse" type="button">反查温度</button>
+          </div>
+          <label class="inline-field"><span>大气压</span><span class="input-unit"><input id="ma-p" type="number" step="any" ><select id="ma-p-unit"></select></span></label>
+        </div>
+
+        <div id="ma-state-pane">
+          <div class="toolbar"><span class="toolbar-label">参数对</span><div class="chips" id="ma-pairs"></div></div>
+          <div class="fields" id="ma-fields"></div>
+          <div class="errors" id="ma-errors" aria-live="polite"></div>
+          <div class="results" id="ma-results"></div>
+          <div class="export-bar" id="ma-export"></div>
+        </div>
+
+        <div id="ma-reverse-pane" hidden>
+          <div class="fields">
+            <label class="field"><span>比焓 h</span><span class="input-unit"><input id="mr-h" type="number" step="any"><select id="mr-h-unit"></select></span></label>
+            <label class="field"><span>另一参数</span><select id="mr-other"><option value="w">含湿量 d</option><option value="rh">相对湿度 φ</option><option value="tdp">露点温度</option><option value="pv">水蒸气分压力</option></select></label>
+            <label class="field"><span>数值</span><span class="input-unit"><input id="mr-value" type="number" step="any"><select id="mr-value-unit"></select></span></label>
+          </div>
+          <div class="errors" id="mr-errors" aria-live="polite"></div>
+          <div class="results" id="mr-results"></div>
+          <div class="export-bar" id="mr-export"></div>
+        </div>
+      </section>
+
+      <!-- 单位换算 -->
+      <section class="panel" id="panel-convert">
+        <div class="panel-head">
+          <h2>单位换算</h2>
+          <p class="hint">换算表由后端 /api/v1/meta 下发。冷吨区分美制与日制，默认美制并在单位名称中标注。</p>
+        </div>
+        <div class="fields">
+          <label class="field"><span>物理量</span><select id="cv-quantity"></select></label>
+          <label class="field"><span>数值</span><input id="cv-value" type="number" step="any" placeholder="输入数值"></label>
+          <label class="field"><span>从</span><select id="cv-from"></select></label>
+          <label class="field"><span>到</span><select id="cv-to"></select></label>
+        </div>
+        <div class="errors" id="cv-errors" aria-live="polite"></div>
+        <div class="results" id="cv-results"></div>
+        <div class="export-bar" id="cv-export"></div>
+      </section>
+
+      <!-- 未开放 -->
+      <section class="panel" id="panel-cycle">
+        <div class="panel-head"><h2>制冷循环</h2></div>
+        <div class="locked-card">
+          <strong>未开放（计划 V2.0）</strong>
+          <p>蒸发/冷凝温度 → 四状态点 → 制冷量/COP 的 lgP-h 循环将在 V2.0 提供。当前版本可用“制冷剂”页查询各状态点。</p>
+          <button class="btn ghost" type="button" data-jump="refrig">去查制冷剂状态点</button>
+        </div>
+      </section>
+      <section class="panel" id="panel-steam">
+        <div class="panel-head"><h2>饱和水蒸气表</h2></div>
+        <div class="locked-card">
+          <strong>计划 V1.1 开放</strong>
+          <p>M6 蒸汽表页面为 P1 需求。V1.0 可在“状态点 → 蒸汽”中按 P、T 或 P、h 查询水蒸气状态；饱和表整表将在 V1.1 开放。</p>
+          <button class="btn ghost" type="button" data-jump="state" data-media="steam">去状态点查蒸汽</button>
+        </div>
+      </section>
+
+      <footer class="footer">
+        <span>本工具为查询与校核辅助，结果附来源与基准；规范类数据请以标准原文为准。</span>
+        <span id="footer-versions"></span>
+      </footer>
+    </main>
+  </div>
+
+  <!-- 单位设置抽屉 -->
+  <aside class="drawer" id="unit-drawer" hidden>
+    <div class="drawer-head">
+      <h3>显示单位</h3>
+      <button class="btn ghost small" id="btn-units-close" type="button">关闭</button>
+    </div>
+    <p class="hint">设置全局生效并记忆在本机；输入单位与显示单位互不影响。</p>
+    <div class="drawer-body" id="unit-drawer-body"></div>
+    <button class="btn" id="btn-units-reset" type="button">恢复默认单位</button>
+  </aside>
+
+  <div class="toast" id="toast" hidden></div>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

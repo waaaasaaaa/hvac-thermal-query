@@ -1,0 +1,1344 @@
+import { api, ApiError, debounce } from './api.js';
+import { Units, fmtNumber } from './units.js';
+
+const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+
+let META = null;
+let U = null;
+const panels = {};
+let currentPanel = 'state';
+
+/* 状态参数显示定义（仅界面文案与量纲，不含任何工程公式或换算系数） */
+const PARAM = {
+  t: { label: '干球温度 t', quantity: 'temperature', unit: 'C' },
+  tw: { label: '湿球温度 tw', quantity: 'temperature', unit: 'C' },
+  tdp: { label: '露点温度 tdp', quantity: 'temperature', unit: 'C' },
+  rh: { label: '相对湿度 φ', quantity: 'percent', unit: '%' },
+  w: { label: '含湿量 d', quantity: 'humidity_ratio', unit: 'g/kg' },
+  h: { label: '比焓 h', quantity: 'energy_specific', unit: 'kJ/kg' },
+  pv: { label: '水蒸气分压力 pv', quantity: 'pressure', unit: 'kPa' },
+  p: { label: '压力 P', quantity: 'pressure', unit: 'kPa' },
+  x: { label: '干度 x', quantity: 'fraction', unit: '-' },
+  s: { label: '比熵 s', quantity: 'entropy_specific', unit: 'kJ/(kg·K)' },
+};
+
+const PHASE_CN = { moist_air: '湿空气', refrigerant: '制冷剂', water: '水', steam: '水蒸气' };
+
+/* ---------------- 基础工具 ---------------- */
+
+function el(tag, cls, text) {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  if (text !== undefined && text !== null) node.textContent = text;
+  return node;
+}
+
+function badge(text, kind = '', title = '') {
+  const b = el('span', `badge ${kind}`.trim(), text);
+  if (title) b.title = title;
+  return b;
+}
+
+function toast(msg) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.hidden = false;
+  clearTimeout(toast._timer);
+  toast._timer = setTimeout(() => { t.hidden = true; }, 1800);
+}
+
+function showError(node, err) {
+  node.innerHTML = '';
+  node.classList.add('show');
+  node.append(document.createTextNode(err.message || String(err)));
+  const code = el('span', 'err-code', err.code || '');
+  node.append(code);
+  if (err.detail && typeof err.detail === 'object') {
+    const d = el('div', 'err-code', JSON.stringify(err.detail));
+    node.append(d);
+  }
+}
+
+function clearError(node) {
+  node.classList.remove('show');
+  node.innerHTML = '';
+}
+
+function fillUnits(select, quantity, preferred) {
+  if (!select || !U.has(quantity)) return;
+  select.innerHTML = '';
+  select.dataset.quantity = quantity;
+  for (const u of U.list(quantity)) {
+    const opt = el('option', null, u.symbol || u.unit);
+    opt.value = u.unit;
+    opt.title = u.note || '';
+    select.append(opt);
+  }
+  const want = preferred && U.unit(quantity, preferred) ? preferred : U.display(quantity);
+  select.value = want;
+}
+
+function buildParamField(key, opts = {}) {
+  const def = PARAM[key];
+  const wrap = el('label', 'field');
+  wrap.append(el('span', null, def?.label || key));
+  const box = el('span', 'input-unit');
+  const input = el('input');
+  input.type = 'number';
+  input.step = 'any';
+  input.placeholder = opts.placeholder || '';
+  input.dataset.key = key;
+  box.append(input);
+  if (def && U.has(def.quantity)) {
+    const select = el('select');
+    select.dataset.unitFor = key;
+    fillUnits(select, def.quantity, def.unit);
+    box.append(select);
+  }
+  wrap.append(box);
+  return wrap;
+}
+
+function readParam(fieldWrap) {
+  const input = $('input', fieldWrap);
+  const select = $('select', fieldWrap);
+  if (!input || input.value.trim() === '') return null;
+  const num = Number(input.value);
+  if (!Number.isFinite(num)) return null;
+  const quantity = select?.dataset.quantity;
+  if (!quantity) return num;
+  return U.toSI(num, quantity, select.value);
+}
+
+function setExport(bar, data) {
+  bar.innerHTML = '';
+  if (!data) return;
+  const copy = el('button', 'btn', '复制结果');
+  copy.type = 'button';
+  copy.addEventListener('click', async () => {
+    const text = [`${data.title}（${new Date().toLocaleString()}）`, ...data.rows.map((r) => `${r[0]}：${r[1]} ${r[2] || ''}`.trim())].join('\n');
+    try {
+      await navigator.clipboard.writeText(text);
+      toast('已复制到剪贴板');
+    } catch {
+      const ta = el('textarea');
+      ta.value = text;
+      document.body.append(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+      toast('已复制到剪贴板');
+    }
+  });
+  bar.append(copy);
+
+  const csv = el('button', 'btn', '导出 CSV');
+  csv.type = 'button';
+  csv.addEventListener('click', () => {
+    const lines = [['项目', '数值', '单位'], ...data.rows];
+    const text = '\uFEFF' + lines.map((r) => r.map((c) => `"${String(c ?? '').replace(/"/g, '""')}"`).join(',')).join('\r\n');
+    const blob = new Blob([text], { type: 'text/csv;charset=utf-8' });
+    const a = el('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `${data.title}-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  });
+  bar.append(csv);
+}
+
+/* ---------------- 结果渲染 ---------------- */
+
+function renderCards(node, items) {
+  const grid = el('div', 'cards');
+  for (const item of items) {
+    if ((item.v === null || item.v === undefined) && item.text === undefined) continue;
+    const card = el('div', `card${item.emphasis ? ' emphasis' : ''}`);
+    card.append(el('div', 'k', item.label));
+    const vline = el('div', 'v');
+    let text;
+    let unit = '';
+    if (item.text !== undefined) {
+      text = item.text;
+    } else if (item.quantity && U.has(item.quantity)) {
+      const shown = U.show(item.v, item.quantity);
+      text = shown.text;
+      unit = shown.unit;
+    } else {
+      text = fmtNumber(item.v);
+      unit = item.unit || '';
+    }
+    vline.append(document.createTextNode(text));
+    if (unit && unit !== '-') vline.append(el('span', 'u', unit));
+    card.append(vline);
+    grid.append(card);
+  }
+  node.append(grid);
+}
+
+function renderTable(node, headers, rows, note) {
+  if (note) node.append(el('p', 'hint', note));
+  const wrap = el('div', 'table-wrap');
+  const table = el('table');
+  const thead = el('thead');
+  const tr = el('tr');
+  for (const h of headers) tr.append(el('th', null, h));
+  thead.append(tr);
+  table.append(thead);
+  const tbody = el('tbody');
+  for (const row of rows) {
+    const r = el('tr');
+    for (const cell of row) r.append(el('td', null, cell));
+    tbody.append(r);
+  }
+  table.append(tbody);
+  wrap.append(table);
+  node.append(wrap);
+}
+
+function renderResult(container, {
+  mediumLabel, phase, reference, source, warnings = [], items = [], table = null, note = '',
+}) {
+  container.innerHTML = '';
+  const head = el('div', 'result-head');
+  if (mediumLabel) head.append(badge(mediumLabel));
+  if (phase) head.append(badge(phase, 'ref'));
+  if (reference) head.append(badge(`基准：${reference.name}`, 'ref', reference.description || ''));
+  if (source) head.append(badge('来源', 'src', source));
+  if (head.childNodes.length) container.append(head);
+
+  if (warnings?.length) {
+    for (const w of warnings) container.append(el('div', 'notice', w));
+  }
+  if (note) container.append(el('p', 'hint', note));
+  if (items.length) renderCards(container, items);
+  if (table) renderTable(container, table.headers, table.rows, table.note);
+}
+
+function baseRows(items) {
+  const rows = [];
+  for (const item of items) {
+    if ((item.v === null || item.v === undefined) && item.text === undefined) continue;
+    let value;
+    let unit = '';
+    if (item.text !== undefined) {
+      value = item.text;
+    } else if (item.quantity && U.has(item.quantity)) {
+      const shown = U.show(item.v, item.quantity);
+      value = shown.text;
+      unit = shown.unit;
+    } else {
+      value = fmtNumber(item.v);
+      unit = item.unit || '';
+    }
+    rows.push([item.label, value, unit === '-' ? '' : unit]);
+  }
+  return rows;
+}
+
+/* ---------------- 面板路由 ---------------- */
+
+function switchPanel(name) {
+  currentPanel = name;
+  $$('.nav-item').forEach((b) => b.classList.toggle('active', b.dataset.panel === name));
+  $$('.panel').forEach((p) => p.classList.toggle('active', p.id === `panel-${name}`));
+  const panel = panels[name];
+  if (panel?.refresh) {
+    try { panel.refresh(); } catch (err) { console.error(err); }
+  }
+  window.scrollTo({ top: 0 });
+}
+
+function registerPanel(name, controller) {
+  panels[name] = controller;
+}
+
+/* ---------------- 状态点 ---------------- */
+
+function initStatePanel() {
+  const section = $('#panel-state');
+  const mediaBox = $('#state-media');
+  const pairBox = $('#state-pairs');
+  const fieldsBox = $('#state-fields');
+  const errors = $('#state-errors');
+  const results = $('#state-results');
+  const exportBar = $('#state-export');
+  const fluidWrap = $('#state-fluid-wrap');
+  const fluidSelect = $('#state-fluid');
+  const refWrap = $('#state-ref-wrap');
+  const refSelect = $('#state-reference');
+
+  const st = { medium: 'moist_air', pair: null };
+  let last = null;
+
+  for (const m of META.media) {
+    const b = el('button', 'seg', m.label);
+    b.type = 'button';
+    b.dataset.medium = m.medium;
+    b.addEventListener('click', () => {
+      st.medium = m.medium;
+      st.pair = null;
+      syncMedium();
+    });
+    mediaBox.append(b);
+  }
+
+  for (const f of META.fluids) {
+    const o = el('option', null, f.name);
+    o.value = f.fluid;
+    fluidSelect.append(o);
+  }
+  fluidSelect.value = 'R134a';
+
+  for (const r of META.reference_states) {
+    const o = el('option', null, r.name);
+    o.value = r.name;
+    o.title = r.description;
+    refSelect.append(o);
+  }
+  refSelect.value = 'IIR';
+
+  function mediaDef() {
+    return META.media.find((m) => m.medium === st.medium);
+  }
+
+  function syncMedium() {
+    $$('.seg', mediaBox).forEach((b) => b.classList.toggle('active', b.dataset.medium === st.medium));
+    const def = mediaDef();
+    fluidWrap.hidden = st.medium !== 'refrigerant';
+    refWrap.hidden = st.medium !== 'refrigerant';
+    pairBox.innerHTML = '';
+    for (const pair of def.pairs) {
+      const c = el('button', 'chip', pair.map((k) => PARAM[k]?.label.split(' ')[0] || k).join(' + '));
+      c.type = 'button';
+      c.dataset.pair = pair.join(',');
+      c.addEventListener('click', () => {
+        st.pair = pair;
+        syncPair();
+      });
+      pairBox.append(c);
+    }
+    if (!st.pair || !def.pairs.some((p) => p.join(',') === st.pair.join(','))) {
+      st.pair = def.pairs[0];
+    }
+    syncPair();
+  }
+
+  function syncPair() {
+    $$('.chip', pairBox).forEach((c) => c.classList.toggle('active', c.dataset.pair === st.pair.join(',')));
+    fieldsBox.innerHTML = '';
+    for (const key of st.pair) {
+      fieldsBox.append(buildParamField(key));
+    }
+    // 默认值：方便第一次打开即可看到结果
+    const defaults = { t: 20, rh: 50, p: 1000, x: 0.5, h: 400, s: 1.8, tw: 15, tdp: 10, w: 8, pv: 1.5 };
+    for (const wrap of $$('.field', fieldsBox)) {
+      const input = $('input', wrap);
+      const key = input.dataset.key;
+      if (defaults[key] !== undefined) input.value = String(defaults[key]);
+      const select = $('select', wrap);
+      if (select) {
+        if (key === 'x') select.style.display = 'none';
+        if (key === 'rh') select.style.display = 'none';
+      }
+    }
+    refresh();
+  }
+
+  function gather() {
+    const values = {};
+    for (const wrap of $$('.field', fieldsBox)) {
+      const input = $('input', wrap);
+      const val = readParam(wrap);
+      if (val === null) return null;
+      values[input.dataset.key] = val;
+    }
+    // 温度类默认以 ℃ 输入，若用户改选 K 也由单位表换算，无需特殊处理
+    return values;
+  }
+
+  async function refresh() {
+    const values = gather();
+    if (!values) return;
+    const body = {
+      medium: st.medium,
+      pair: st.pair,
+      values,
+      reference: refSelect.value,
+      p_atm_pa: META.defaults.p_atm_pa,
+    };
+    if (st.medium === 'refrigerant') body.fluid = fluidSelect.value;
+    try {
+      const res = await api.post('/state/point', body);
+      last = res;
+      clearError(errors);
+      renderState(res);
+    } catch (err) {
+      showError(errors, err);
+    }
+  }
+
+  function renderState(res) {
+    const items = [];
+    if (res.medium === 'refrigerant') {
+      items.push(
+        { label: '压力 P', v: res.p_pa, quantity: 'pressure', emphasis: true },
+        { label: '温度 T', v: res.t_k, quantity: 'temperature', emphasis: true },
+        { label: '干度 x', v: res.x, quantity: 'fraction' },
+        { label: '比容 v', v: res.v_m3kg, unit: 'm³/kg' },
+        { label: '密度 ρ', v: res.rho_kgm3, quantity: 'density' },
+        { label: '比焓 h', v: res.h_jkg, quantity: 'energy_specific', emphasis: true },
+        { label: '比熵 s', v: res.s_jkgk, quantity: 'entropy_specific' },
+        { label: '定压比热 cp', v: res.cp_jkgk, quantity: 'entropy_specific' },
+      );
+    } else if (res.medium === 'steam' || res.medium === 'water') {
+      items.push(
+        { label: '压力 P', v: res.p_pa, quantity: 'pressure', emphasis: true },
+        { label: '温度 T', v: res.t_k, quantity: 'temperature', emphasis: true },
+        { label: '干度 x', v: res.x, quantity: 'fraction' },
+        { label: '饱和温度', v: res.t_sat_k, quantity: 'temperature' },
+        { label: '比容 v', v: res.v_m3kg, unit: 'm³/kg' },
+        { label: '密度 ρ', v: res.rho_kgm3, quantity: 'density' },
+        { label: '比焓 h', v: res.h_jkg, quantity: 'energy_specific', emphasis: true },
+        { label: '比熵 s', v: res.s_jkgk, quantity: 'entropy_specific' },
+        { label: '定压比热 cp', v: res.cp_jkgk, quantity: 'entropy_specific' },
+      );
+    } else {
+      items.push(
+        { label: '干球温度 t', v: res.t_k, quantity: 'temperature', emphasis: true },
+        { label: '湿球温度 tw', v: res.tw_k, quantity: 'temperature', emphasis: true },
+        { label: '露点温度 tdp', v: res.tdp_k, quantity: 'temperature' },
+        { label: '相对湿度 φ', v: res.rh_pct, quantity: 'percent', emphasis: true },
+        { label: '含湿量 d', v: res.w_kgkg, quantity: 'humidity_ratio', emphasis: true },
+        { label: '比焓 h', v: res.h_jkg, quantity: 'energy_specific', emphasis: true },
+        { label: '水蒸气分压力 pv', v: res.pv_pa, quantity: 'pressure' },
+        { label: '饱和水蒸气分压力 ps', v: res.ps_pa, quantity: 'pressure' },
+        { label: '比容 v', v: res.v_m3kg, unit: 'm³/kg' },
+        { label: '密度 ρ', v: res.rho_kgm3, quantity: 'density' },
+        { label: '饱和含湿量', v: res.ws_kgkg, quantity: 'humidity_ratio' },
+        { label: '饱和度', v: res.degree_of_saturation_pct, quantity: 'percent' },
+      );
+    }
+    renderResult(results, {
+      mediumLabel: PHASE_CN[res.medium] || res.medium,
+      phase: res.phase,
+      reference: res.reference,
+      source: res.source,
+      warnings: res.warnings || [],
+      items,
+    });
+    setExport(exportBar, { title: '状态点计算', rows: baseRows(items) });
+  }
+
+  section.addEventListener('input', debounce(refresh, 250));
+  section.addEventListener('change', (e) => {
+    if (e.target.matches('select')) refresh();
+  });
+  section.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && e.target.matches('input')) refresh();
+  });
+
+  registerPanel('state', { refresh, syncMedium, st });
+  return { syncMedium };
+}
+
+/* ---------------- 风系统 ---------------- */
+
+function initDuctPanel() {
+  const section = $('#panel-duct');
+  const errors = $('#duct-errors');
+  const fricErrors = $('#fric-errors');
+  const results = $('#duct-results');
+  const fricResults = $('#fric-results');
+  const exportBar = $('#duct-export');
+  const fricExport = $('#fric-export');
+
+  fillUnits($('#duct-q-unit'), 'flow_volume');
+  fillUnits($('#duct-v-unit'), 'velocity');
+  fillUnits($('#duct-rm-unit'), 'resistance_per_length');
+  fillUnits($('#fric-q-unit'), 'flow_volume');
+  fillUnits($('#fric-v-unit'), 'velocity');
+  fillUnits($('#fric-d-unit'), 'length');
+  fillUnits($('#fric-rm-unit'), 'resistance_per_length');
+  fillUnits($('#fric-a-unit'), 'length');
+  fillUnits($('#fric-b-unit'), 'length');
+  for (const id of ['duct', 'fric']) {
+    fillUnits($(`#${id}-t-unit`), 'temperature');
+    fillUnits($(`#${id}-p-unit`), 'pressure');
+    fillUnits($(`#${id}-k-unit`), 'length');
+    $(`#${id}-t`).value = String(U.fromSI(META.defaults.duct_air_t_k, 'temperature', $(`#${id}-t-unit`).value));
+    $(`#${id}-p`).value = String(U.fromSI(META.defaults.p_atm_pa, 'pressure', $(`#${id}-p-unit`).value));
+  }
+
+  for (const mat of META.duct.materials) {
+    for (const id of ['#duct-material', '#fric-material']) {
+      const o = el('option', null, mat);
+      o.value = mat;
+      $(id).append(o);
+    }
+  }
+  $('#duct-material').value = META.duct.materials[0] || '镀锌钢板';
+  $('#fric-material').value = META.duct.materials[0] || '镀锌钢板';
+
+  const ductMode = { mode: 'size' };
+  $$('#duct-mode .seg').forEach((b) => b.addEventListener('click', () => {
+    ductMode.mode = b.dataset.mode;
+    $$('#duct-mode .seg').forEach((x) => x.classList.toggle('active', x === b));
+    $('#duct-size-pane').hidden = ductMode.mode !== 'size';
+    $('#duct-friction-pane').hidden = ductMode.mode !== 'friction';
+    refresh();
+  }));
+
+  $('#duct-basis').addEventListener('change', () => {
+    const basis = $('#duct-basis').value;
+    $('#duct-v-wrap').hidden = basis !== 'v';
+    $('#duct-rm-wrap').hidden = basis !== 'rm';
+    refresh();
+  });
+
+  $('#fric-shape').addEventListener('change', () => {
+    const rect = $('#fric-shape').value === 'rect';
+    $('#fric-a-wrap').hidden = !rect;
+    $('#fric-b-wrap').hidden = !rect;
+    refresh();
+  });
+
+  function numValue(id, unitId, quantity) {
+    const input = $(id);
+    if (!input || input.value.trim() === '') return null;
+    const val = Number(input.value);
+    if (!Number.isFinite(val)) return null;
+    return U.toSI(val, quantity, $(unitId).value);
+  }
+
+  function airContext(prefix) {
+    const t = numValue(`#${prefix}-t`, `#${prefix}-t-unit`, 'temperature');
+    const p = numValue(`#${prefix}-p`, `#${prefix}-p-unit`, 'pressure');
+    const k = numValue(`#${prefix}-k`, `#${prefix}-k-unit`, 'length');
+    return {
+      t_k: t === null ? undefined : t,
+      p_pa: p === null ? undefined : p,
+      roughness_mm: k === null ? undefined : U.fromSI(k, 'length', 'mm'),
+    };
+  }
+
+  async function refreshSize() {
+    const q = numValue('#duct-q', '#duct-q-unit', 'flow_volume');
+    const basis = $('#duct-basis').value;
+    const v = basis === 'v' ? numValue('#duct-v', '#duct-v-unit', 'velocity') : null;
+    const rm = basis === 'rm' ? numValue('#duct-rm', '#duct-rm-unit', 'resistance_per_length') : null;
+    if (q === null || (basis === 'v' && v === null) || (basis === 'rm' && rm === null)) return;
+    try {
+      const res = await api.post('/duct/size', {
+        q_m3s: q,
+        shape: $('#duct-shape').value,
+        v_mps: v ?? undefined,
+        rm_pam: rm ?? undefined,
+        snap: $('#duct-snap').value,
+        material: $('#duct-material').value,
+        pressure_class: $('#duct-pressure').value,
+        ...airContext('duct'),
+      });
+      clearError(errors);
+      renderSize(res);
+    } catch (err) {
+      showError(errors, err);
+    }
+  }
+
+  function renderSize(res) {
+    const s = res.selected;
+    const items = [
+      { label: '选定规格', text: s.label, emphasis: true },
+      { label: '实际风速 v', v: s.v_mps, quantity: 'velocity', emphasis: true },
+      { label: '比摩阻 Rm', v: s.rm_pam, quantity: 'resistance_per_length', emphasis: true },
+      { label: '壁厚', v: s.wall_thickness_mm, unit: 'mm' },
+      { label: '长宽比', v: s.aspect_ratio },
+      { label: '当量直径 Dv', v: s.d_m, quantity: 'length' },
+      { label: '截面积', v: s.area_m2, unit: 'm²' },
+      { label: '雷诺数 Re', v: s.re },
+      { label: '沿程阻力系数 λ', v: s.lambda },
+    ];
+    const rows = res.candidates.map((c) => [
+      c.label,
+      U.show(c.v_mps, 'velocity').text,
+      U.show(c.rm_pam, 'resistance_per_length').text,
+      fmtNumber(c.area_m2),
+    ]);
+    renderResult(results, {
+      mediumLabel: res.shape === 'round' ? '圆形风管' : '矩形风管',
+      phase: res.settings?.pressure_class ? `压力等级：${{ low: '低压', medium: '中压', high: '高压' }[res.settings.pressure_class] || res.settings.pressure_class}` : '',
+      source: res.source,
+      warnings: res.warnings || [],
+      items,
+      table: {
+        headers: ['候选规格', `风速 v（${U.symbol('velocity')}）`, `比摩阻 Rm（${U.symbol('resistance_per_length')}）`, '截面积 m²'],
+        rows,
+        note: '前后候选。规格与壁厚为 GB 50243 常用系列，待与规范原文核对。',
+      },
+    });
+    setExport(exportBar, {
+      title: '风管选型',
+      rows: [
+        ...baseRows(items),
+        ...res.candidates.map((c) => [`候选 ${c.label}`, U.show(c.v_mps, 'velocity').text, `m/s；Rm ${U.show(c.rm_pam, 'resistance_per_length').text} ${U.symbol('resistance_per_length')}`]),
+      ],
+    });
+  }
+
+  async function refreshFriction() {
+    const shape = $('#fric-shape').value;
+    const q = numValue('#fric-q', '#fric-q-unit', 'flow_volume');
+    const v = numValue('#fric-v', '#fric-v-unit', 'velocity');
+    const d = numValue('#fric-d', '#fric-d-unit', 'length');
+    const rm = numValue('#fric-rm', '#fric-rm-unit', 'resistance_per_length');
+    const a = numValue('#fric-a', '#fric-a-unit', 'length');
+    const b = numValue('#fric-b', '#fric-b-unit', 'length');
+    if (shape === 'rect') {
+      if (a === null || b === null) return;
+      if (q === null && v === null && rm === null) return;
+    } else if ([q, v, d, rm].filter((x) => x !== null).length < 2) {
+      return;
+    }
+    try {
+      const res = await api.post('/duct/friction', {
+        shape, q_m3s: q ?? undefined, v_mps: v ?? undefined, d_m: d ?? undefined,
+        rm_pam: rm ?? undefined, a_m: a ?? undefined, b_m: b ?? undefined,
+        material: $('#fric-material').value,
+        ...airContext('fric'),
+      });
+      clearError(fricErrors);
+      renderFriction(res);
+    } catch (err) {
+      showError(fricErrors, err);
+    }
+  }
+
+  function renderFriction(res) {
+    const items = [
+      { label: '风量 Q', v: res.q_m3s, quantity: 'flow_volume', emphasis: true },
+      { label: '风速 v', v: res.v_mps, quantity: 'velocity', emphasis: true },
+      { label: '管径 d / Dv', v: res.d_m, quantity: 'length', emphasis: true },
+      { label: '比摩阻 Rm', v: res.rm_pam, quantity: 'resistance_per_length', emphasis: true },
+      { label: '雷诺数 Re', v: res.re },
+      { label: '沿程阻力系数 λ', v: res.lambda },
+      { label: '截面积', v: res.area_m2, unit: 'm²' },
+    ];
+    if (res.shape === 'rect') {
+      items.push({ label: '流量当量直径 DL', v: res.dl_m, quantity: 'length' });
+    }
+    renderResult(fricResults, {
+      mediumLabel: res.shape === 'round' ? '圆形风管' : '矩形风管',
+      source: res.source,
+      items,
+      note: res.shape === 'rect' ? '矩形管阻力按流速当量直径 Dv 计算；DL 仅用于流量换算。' : '',
+    });
+    setExport(fricExport, { title: '风管比摩阻', rows: baseRows(items) });
+  }
+
+  function refresh() {
+    if (ductMode.mode === 'size') refreshSize();
+    else refreshFriction();
+  }
+
+  section.addEventListener('input', debounce(refresh, 250));
+  section.addEventListener('change', (e) => { if (e.target.matches('select')) refresh(); });
+  section.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches('input')) refresh(); });
+
+  registerPanel('duct', { refresh });
+}
+
+/* ---------------- 水系统 ---------------- */
+
+function initWaterPanel() {
+  const section = $('#panel-water');
+  fillUnits($('#wf-q-unit'), 'power');
+  fillUnits($('#wf-g-unit'), 'flow_volume');
+  fillUnits($('#wf-dt-unit'), 'temperature_difference');
+  fillUnits($('#wf-t-unit'), 'temperature');
+  fillUnits($('#wp-q-unit'), 'flow_volume');
+  fillUnits($('#wp-v-unit'), 'velocity');
+  fillUnits($('#wp-rm-unit'), 'resistance_per_length');
+
+  const materialSelect = $('#wp-material');
+  for (const m of META.pipes.materials) {
+    const o = el('option', null, m);
+    o.value = m;
+    materialSelect.append(o);
+  }
+  materialSelect.value = META.pipes.materials[0] || '焊接钢管';
+
+  const errors = $('#wf-errors');
+  const pipeErrors = $('#wp-errors');
+  const results = $('#wf-results');
+  const pipeResults = $('#wp-results');
+  const exportBar = $('#wf-export');
+  const pipeExport = $('#wp-export');
+
+  const mode = { mode: 'flow' };
+  $$('#water-mode .seg').forEach((b) => b.addEventListener('click', () => {
+    mode.mode = b.dataset.mode;
+    $$('#water-mode .seg').forEach((x) => x.classList.toggle('active', x === b));
+    $('#water-flow-pane').hidden = mode.mode !== 'flow';
+    $('#water-pipe-pane').hidden = mode.mode !== 'pipe';
+    refresh();
+  }));
+
+  $('#wp-basis').addEventListener('change', () => {
+    const basis = $('#wp-basis').value;
+    $('#wp-v-wrap').hidden = basis !== 'v';
+    $('#wp-rm-wrap').hidden = basis !== 'rm';
+    refresh();
+  });
+
+  function numValue(id, unitId, quantity) {
+    const input = $(id);
+    if (!input || input.value.trim() === '') return null;
+    const val = Number(input.value);
+    if (!Number.isFinite(val)) return null;
+    return U.toSI(val, quantity, $(unitId).value);
+  }
+
+  async function refreshFlow() {
+    const q = numValue('#wf-q', '#wf-q-unit', 'power');
+    const g = numValue('#wf-g', '#wf-g-unit', 'flow_volume');
+    const dt = numValue('#wf-dt', '#wf-dt-unit', 'temperature_difference');
+    const t = numValue('#wf-t', '#wf-t-unit', 'temperature');
+    if ([q, g, dt].filter((x) => x !== null).length !== 2) return;
+    try {
+      const res = await api.post('/water/flow', {
+        q_kw: q === null ? undefined : q / 1000,
+        g_m3h: g === null ? undefined : g * 3600,
+        dt_k: dt ?? undefined,
+        t_mean_k: t === null ? undefined : t,
+        usage: $('#wf-usage').value,
+      });
+      clearError(errors);
+      const items = [
+        { label: '冷热量 Q', v: res.q_kw * 1000, quantity: 'power', emphasis: true },
+        { label: '水流量 G', v: res.g_m3h / 3600, quantity: 'flow_volume', emphasis: true },
+        { label: '温差 Δt', v: res.dt_k, quantity: 'temperature_difference', emphasis: true },
+        { label: '质量流量', v: res.mass_flow_kgh / 3600, quantity: 'mass_flow' },
+        { label: '平均水温', v: res.t_mean_k, quantity: 'temperature' },
+        { label: '密度 ρ', v: res.water.rho_kgm3, quantity: 'density' },
+        { label: '比热 cp', v: res.water.cp_jkgk, quantity: 'entropy_specific' },
+        { label: '工程近似值', v: res.q_approx_kw * 1000, quantity: 'power' },
+        { label: '近似偏差', v: res.approx_error_pct, unit: '%' },
+      ];
+      renderResult(results, {
+        mediumLabel: '水系统',
+        source: res.source,
+        items,
+        note: res.formula,
+      });
+      setExport(exportBar, { title: '冷热量—流量换算', rows: baseRows(items) });
+    } catch (err) {
+      showError(errors, err);
+    }
+  }
+
+  async function refreshPipe() {
+    const q = numValue('#wp-q', '#wp-q-unit', 'flow_volume');
+    if (q === null) return;
+    const basis = $('#wp-basis').value;
+    const v = basis === 'v' ? numValue('#wp-v', '#wp-v-unit', 'velocity') : null;
+    const rm = basis === 'rm' ? numValue('#wp-rm', '#wp-rm-unit', 'resistance_per_length') : null;
+    if ((basis === 'v' && v === null) || (basis === 'rm' && rm === null)) return;
+    try {
+      const res = await api.post('/water/pipe', {
+        q_m3s: q,
+        material: materialSelect.value,
+        v_mps: v ?? undefined,
+        rm_pam: rm ?? undefined,
+        usage: $('#wp-usage').value,
+        snap: $('#wp-snap').value,
+      });
+      clearError(pipeErrors);
+      const s = res.selected;
+      const items = [
+        { label: '选定管径', text: s.label, emphasis: true },
+        { label: '实际流速 v', v: s.v_mps, quantity: 'velocity', emphasis: true },
+        { label: '比摩阻 Rm', v: s.rm_pam, quantity: 'resistance_per_length', emphasis: true },
+        { label: '内径', v: s.id_m, quantity: 'length' },
+        { label: '外径', v: s.od_mm / 1000, quantity: 'length' },
+        { label: '壁厚', v: s.wall_mm, unit: 'mm' },
+        { label: '雷诺数 Re', v: s.re },
+        { label: '沿程阻力系数 λ', v: s.lambda },
+      ];
+      const rows = res.candidates.map((c) => [
+        c.label,
+        U.show(c.v_mps, 'velocity').text,
+        U.show(c.rm_pam, 'resistance_per_length').text,
+      ]);
+      renderResult(pipeResults, {
+        mediumLabel: s.material,
+        source: res.source,
+        warnings: res.warnings || [],
+        items,
+        table: {
+          headers: ['候选管径', `流速 v（${U.symbol('velocity')}）`, `比摩阻 Rm（${U.symbol('resistance_per_length')}）`],
+          rows,
+        },
+      });
+      setExport(pipeExport, { title: '水管选型', rows: baseRows(items) });
+    } catch (err) {
+      showError(pipeErrors, err);
+    }
+  }
+
+  function refresh() {
+    if (mode.mode === 'flow') refreshFlow();
+    else refreshPipe();
+  }
+
+  section.addEventListener('input', debounce(refresh, 250));
+  section.addEventListener('change', (e) => { if (e.target.matches('select')) refresh(); });
+  section.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches('input')) refresh(); });
+
+  registerPanel('water', { refresh });
+}
+
+/* ---------------- 制冷剂 ---------------- */
+
+function initRefrigPanel() {
+  const section = $('#panel-refrig');
+  const fluidSelect = $('#ref-fluid');
+  const refSelect = $('#ref-reference');
+  for (const f of META.fluids) {
+    const o = el('option', null, f.name);
+    o.value = f.fluid;
+    fluidSelect.append(o);
+  }
+  fluidSelect.value = 'R134a';
+  for (const r of META.reference_states) {
+    const o = el('option', null, r.name);
+    o.value = r.name;
+    o.title = r.description;
+    refSelect.append(o);
+  }
+  refSelect.value = 'IIR';
+
+  fillUnits($('#rs-value-unit'), 'temperature');
+  fillUnits($('#rsup-p-unit'), 'pressure');
+  fillUnits($('#rsup-t-unit'), 'temperature');
+  fillUnits($('#rtwo-p-unit'), 'pressure');
+  fillUnits($('#rtwo-h-unit'), 'energy_specific');
+
+  const mode = { mode: 'sat' };
+  $$('#refrig-mode .seg').forEach((b) => b.addEventListener('click', () => {
+    mode.mode = b.dataset.mode;
+    $$('#refrig-mode .seg').forEach((x) => x.classList.toggle('active', x === b));
+    for (const m of ['sat', 'super', 'two', 'table']) {
+      $(`#refrig-${m}-pane`).hidden = mode.mode !== m;
+    }
+    refresh();
+  }));
+
+  $('#rs-by').addEventListener('change', () => {
+    fillUnits($('#rs-value-unit'), $('#rs-by').value === 'temperature' ? 'temperature' : 'pressure');
+    refresh();
+  });
+
+  const twoBasis = { basis: 'x' };
+  $$('#rtwo-basis .seg').forEach((b) => b.addEventListener('click', () => {
+    twoBasis.basis = b.dataset.basis;
+    $$('#rtwo-basis .seg').forEach((x) => x.classList.toggle('active', x === b));
+    $('#rtwo-x-wrap').hidden = twoBasis.basis !== 'x';
+    $('#rtwo-h-wrap').hidden = twoBasis.basis !== 'h';
+    refresh();
+  }));
+
+  $('#rtab-by').addEventListener('change', () => {
+    const q = $('#rtab-by').value === 'temperature' ? 'temperature' : 'pressure';
+    fillUnits($('#rtab-start-unit'), q);
+    fillUnits($('#rtab-end-unit'), q);
+    fillUnits($('#rtab-step-unit'), q);
+    refresh();
+  });
+  fillUnits($('#rtab-start-unit'), 'temperature');
+  fillUnits($('#rtab-end-unit'), 'temperature');
+  fillUnits($('#rtab-step-unit'), 'temperature');
+
+  function numValue(id, unitId, quantity) {
+    const input = $(id);
+    if (!input || input.value.trim() === '') return null;
+    const val = Number(input.value);
+    if (!Number.isFinite(val)) return null;
+    return U.toSI(val, quantity, $(unitId).value);
+  }
+
+  function fluidLabel() {
+    return META.fluids.find((f) => f.fluid === fluidSelect.value)?.name || fluidSelect.value;
+  }
+
+  async function refreshSat() {
+    const by = $('#rs-by').value;
+    const value = numValue('#rs-value', '#rs-value-unit', by === 'temperature' ? 'temperature' : 'pressure');
+    if (value === null) return;
+    try {
+      const res = await api.post('/refrigerant/saturation', {
+        fluid: fluidSelect.value, by, value, reference: refSelect.value,
+      });
+      clearError($('#rs-errors'));
+      const items = [
+        { label: '饱和温度（泡点）', v: res.t_bubble_k, quantity: 'temperature', emphasis: true },
+        { label: '饱和温度（露点）', v: res.t_dew_k, quantity: 'temperature', emphasis: true },
+        { label: '饱和压力（泡点）', v: res.p_bubble_pa, quantity: 'pressure', emphasis: true },
+        { label: '饱和压力（露点）', v: res.p_dew_pa, quantity: 'pressure' },
+        { label: '温度滑移', v: res.temperature_glide_k, quantity: 'temperature_difference' },
+        { label: '饱和液密度 ρf', v: res.rho_f_kgm3, quantity: 'density' },
+        { label: '饱和汽密度 ρg', v: res.rho_g_kgm3, quantity: 'density' },
+        { label: '饱和液比容 vf', v: res.v_f_m3kg, unit: 'm³/kg' },
+        { label: '饱和汽比容 vg', v: res.v_g_m3kg, unit: 'm³/kg' },
+        { label: '饱和液比焓 hf', v: res.h_f_jkg, quantity: 'energy_specific', emphasis: true },
+        { label: '饱和汽比焓 hg', v: res.h_g_jkg, quantity: 'energy_specific', emphasis: true },
+        { label: '汽化潜热 r', v: res.latent_heat_jkg, quantity: 'energy_specific', emphasis: true },
+        { label: '饱和液比熵 sf', v: res.s_f_jkgk, quantity: 'entropy_specific' },
+        { label: '饱和汽比熵 sg', v: res.s_g_jkgk, quantity: 'entropy_specific' },
+      ];
+      renderResult($('#rs-results'), {
+        mediumLabel: fluidLabel(),
+        reference: res.reference,
+        source: res.source,
+        warnings: res.warnings || [],
+        items,
+      });
+      setExport($('#rs-export'), { title: `${fluidSelect.value} 饱和性质`, rows: baseRows(items) });
+    } catch (err) {
+      showError($('#rs-errors'), err);
+    }
+  }
+
+  async function refreshSuper() {
+    const p = numValue('#rsup-p', '#rsup-p-unit', 'pressure');
+    const t = numValue('#rsup-t', '#rsup-t-unit', 'temperature');
+    if (p === null || t === null) return;
+    try {
+      const res = await api.post('/refrigerant/superheated', {
+        fluid: fluidSelect.value, p_pa: p, t_k: t, reference: refSelect.value,
+      });
+      clearError($('#rsup-errors'));
+      const items = [
+        { label: '压力 P', v: res.p_pa, quantity: 'pressure' },
+        { label: '温度 T', v: res.t_k, quantity: 'temperature', emphasis: true },
+        { label: '饱和温度', v: res.t_sat_k, quantity: 'temperature' },
+        { label: '过热度', v: res.superheat_k, quantity: 'temperature_difference' },
+        { label: '比容 v', v: res.v_m3kg, unit: 'm³/kg' },
+        { label: '密度 ρ', v: res.rho_kgm3, quantity: 'density' },
+        { label: '比焓 h', v: res.h_jkg, quantity: 'energy_specific', emphasis: true },
+        { label: '比熵 s', v: res.s_jkgk, quantity: 'entropy_specific' },
+        { label: '定压比热 cp', v: res.cp_jkgk, quantity: 'entropy_specific' },
+        { label: '定容比热 cv', v: res.cv_jkgk, quantity: 'entropy_specific' },
+      ];
+      renderResult($('#rsup-results'), {
+        mediumLabel: fluidLabel(), phase: res.phase, reference: res.reference, source: res.source,
+        warnings: res.warnings || [], items,
+      });
+      setExport($('#rsup-export'), { title: `${fluidSelect.value} 过热状态`, rows: baseRows(items) });
+    } catch (err) {
+      showError($('#rsup-errors'), err);
+    }
+  }
+
+  async function refreshTwo() {
+    const p = numValue('#rtwo-p', '#rtwo-p-unit', 'pressure');
+    if (p === null) return;
+    const x = twoBasis.basis === 'x' ? Number($('#rtwo-x').value) : null;
+    const h = twoBasis.basis === 'h' ? numValue('#rtwo-h', '#rtwo-h-unit', 'energy_specific') : null;
+    if ((twoBasis.basis === 'x' && !Number.isFinite(x)) || (twoBasis.basis === 'h' && h === null)) return;
+    try {
+      const res = await api.post('/refrigerant/two_phase', {
+        fluid: fluidSelect.value, p_pa: p, x: x ?? undefined, h_jkg: h ?? undefined,
+        reference: refSelect.value,
+      });
+      clearError($('#rtwo-errors'));
+      const items = [
+        { label: '干度 x', v: res.x, quantity: 'fraction', emphasis: true },
+        { label: '压力 P', v: res.p_pa, quantity: 'pressure' },
+        { label: '温度（泡点）', v: res.t_bubble_k, quantity: 'temperature', emphasis: true },
+        { label: '温度（露点）', v: res.t_dew_k, quantity: 'temperature' },
+        { label: '温度（按干度）', v: res.t_k, quantity: 'temperature' },
+        { label: '比容 v', v: res.v_m3kg, unit: 'm³/kg' },
+        { label: '密度 ρ', v: res.rho_kgm3, quantity: 'density' },
+        { label: '比焓 h', v: res.h_jkg, quantity: 'energy_specific', emphasis: true },
+        { label: '比熵 s', v: res.s_jkgk, quantity: 'entropy_specific' },
+      ];
+      renderResult($('#rtwo-results'), {
+        mediumLabel: fluidLabel(), phase: '两相', reference: res.reference, source: res.source,
+        warnings: res.warnings || [], items,
+      });
+      setExport($('#rtwo-export'), { title: `${fluidSelect.value} 两相状态`, rows: baseRows(items) });
+    } catch (err) {
+      showError($('#rtwo-errors'), err);
+    }
+  }
+
+  async function refreshTable() {
+    const by = $('#rtab-by').value;
+    const q = by === 'temperature' ? 'temperature' : 'pressure';
+    const start = numValue('#rtab-start', '#rtab-start-unit', q);
+    const end = numValue('#rtab-end', '#rtab-end-unit', q);
+    const step = numValue('#rtab-step', '#rtab-step-unit', by === 'temperature' ? 'temperature_difference' : 'pressure');
+    if (start === null || end === null || step === null) return;
+    try {
+      const res = await api.post('/refrigerant/pt_table', {
+        fluid: fluidSelect.value, by, start, end, step, reference: refSelect.value,
+      });
+      clearError($('#rtab-errors'));
+      const rows = res.rows.map((r) => [
+        U.show(r.t_bubble_k, 'temperature').text,
+        U.show(r.t_dew_k, 'temperature').text,
+        U.show(r.p_bubble_pa, 'pressure').text,
+        U.show(r.p_dew_pa, 'pressure').text,
+      ]);
+      renderResult($('#rtab-results'), {
+        mediumLabel: fluidLabel(), reference: res.reference, source: res.source,
+        table: {
+          headers: [
+            `泡点温度（${U.symbol('temperature')}）`,
+            `露点温度（${U.symbol('temperature')}）`,
+            `泡点压力（${U.symbol('pressure')}）`,
+            `露点压力（${U.symbol('pressure')}）`,
+          ],
+          rows,
+          note: '整表由状态方程实时生成；混合物按泡点/露点分别给出。',
+        },
+      });
+      // 用后端子集生成 CSV，保证换算与显示一致
+      const exportRows = res.rows.map((r) => [
+        U.show(r.t_bubble_k, 'temperature').text,
+        U.show(r.t_dew_k, 'temperature').text,
+        U.show(r.p_bubble_pa, 'pressure').text,
+      ]);
+      setExport($('#rtab-export'), {
+        title: `${fluidSelect.value} P-T 对照表`,
+        rows: exportRows.map((r, i) => [`第 ${i + 1} 行`, `T泡 ${r[0]} / T露 ${r[1]}`, `P ${r[2]} ${U.symbol('pressure')}`]),
+      });
+    } catch (err) {
+      showError($('#rtab-errors'), err);
+    }
+  }
+
+  function refresh() {
+    if (mode.mode === 'sat') refreshSat();
+    else if (mode.mode === 'super') refreshSuper();
+    else if (mode.mode === 'two') refreshTwo();
+    else refreshTable();
+  }
+
+  section.addEventListener('input', debounce(refresh, 250));
+  section.addEventListener('change', (e) => { if (e.target.matches('select')) refresh(); });
+  section.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches('input')) refresh(); });
+
+  registerPanel('refrig', { refresh });
+}
+
+/* ---------------- 湿空气 ---------------- */
+
+function initMoistAirPanel() {
+  const section = $('#panel-moistair');
+  const pairBox = $('#ma-pairs');
+  const fieldsBox = $('#ma-fields');
+  const errors = $('#ma-errors');
+  const results = $('#ma-results');
+  const exportBar = $('#ma-export');
+  const revErrors = $('#mr-errors');
+  const revResults = $('#mr-results');
+  const revExport = $('#mr-export');
+
+  fillUnits($('#ma-p-unit'), 'pressure');
+  $('#ma-p').value = String(U.fromSI(META.defaults.p_atm_pa, 'pressure', $('#ma-p-unit').value));
+  fillUnits($('#mr-h-unit'), 'energy_specific');
+
+  const pairs = META.media.find((m) => m.medium === 'moist_air').pairs;
+  const st = { pair: pairs[0], mode: 'state' };
+
+  for (const pair of pairs) {
+    const c = el('button', 'chip', pair.map((k) => PARAM[k]?.label.split(' ')[0] || k).join(' + '));
+    c.type = 'button';
+    c.dataset.pair = pair.join(',');
+    c.addEventListener('click', () => {
+      st.pair = pair;
+      $$('.chip', pairBox).forEach((x) => x.classList.toggle('active', x === c));
+      buildFields();
+    });
+    pairBox.append(c);
+  }
+
+  function buildFields() {
+    fieldsBox.innerHTML = '';
+    for (const key of st.pair) fieldsBox.append(buildParamField(key));
+    const defaults = { t: 20, rh: 50, tw: 15, tdp: 10, w: 8, h: 50, pv: 1.5 };
+    for (const wrap of $$('.field', fieldsBox)) {
+      const input = $('input', wrap);
+      const key = input.dataset.key;
+      if (defaults[key] !== undefined) input.value = String(defaults[key]);
+      const select = $('select', wrap);
+      if (select && (key === 'rh' || key === 'x')) select.style.display = 'none';
+    }
+    refresh();
+  }
+
+  function pAtm() {
+    return U.toSI(Number($('#ma-p').value), 'pressure', $('#ma-p-unit').value);
+  }
+
+  function gather() {
+    const values = {};
+    for (const wrap of $$('.field', fieldsBox)) {
+      const input = $('input', wrap);
+      const val = readParam(wrap);
+      if (val === null) return null;
+      values[input.dataset.key] = val;
+    }
+    return values;
+  }
+
+  async function refreshState() {
+    const values = gather();
+    if (!values) return;
+    try {
+      const res = await api.post('/moistair/state', { pair: st.pair, values, p_pa: pAtm() });
+      clearError(errors);
+      const items = [
+        { label: '干球温度 t', v: res.t_k, quantity: 'temperature', emphasis: true },
+        { label: '湿球温度 tw', v: res.tw_k, quantity: 'temperature', emphasis: true },
+        { label: '露点温度 tdp', v: res.tdp_k, quantity: 'temperature', emphasis: true },
+        { label: '相对湿度 φ', v: res.rh_pct, quantity: 'percent', emphasis: true },
+        { label: '含湿量 d', v: res.w_kgkg, quantity: 'humidity_ratio', emphasis: true },
+        { label: '比焓 h', v: res.h_jkg, quantity: 'energy_specific', emphasis: true },
+        { label: '水蒸气分压力 pv', v: res.pv_pa, quantity: 'pressure' },
+        { label: '饱和含湿量', v: res.ws_kgkg, quantity: 'humidity_ratio' },
+        { label: '饱和度', v: res.degree_of_saturation_pct, quantity: 'percent' },
+        { label: '比容 v', v: res.v_m3kg, unit: 'm³/kg' },
+        { label: '密度 ρ', v: res.rho_kgm3, quantity: 'density' },
+      ];
+      renderResult(results, {
+        mediumLabel: '湿空气', phase: res.phase, source: res.source,
+        warnings: res.warnings || [], items,
+      });
+      setExport(exportBar, { title: '湿空气状态点', rows: baseRows(items) });
+    } catch (err) {
+      showError(errors, err);
+    }
+  }
+
+  function setupReverseUnits() {
+    const other = $('#mr-other').value;
+    const q = other === 'w' ? 'humidity_ratio' : other === 'rh' ? 'percent' : other === 'tdp' ? 'temperature' : 'pressure';
+    fillUnits($('#mr-value-unit'), q, other === 'tdp' ? 'C' : undefined);
+  }
+
+  async function refreshReverse() {
+    const h = U.toSI(Number($('#mr-h').value), 'energy_specific', $('#mr-h-unit').value);
+    const other = $('#mr-other').value;
+    const q = other === 'w' ? 'humidity_ratio' : other === 'rh' ? 'percent' : other === 'tdp' ? 'temperature' : 'pressure';
+    if ($('#mr-value').value.trim() === '') return;
+    const value = U.toSI(Number($('#mr-value').value), q, $('#mr-value-unit').value);
+    if (!Number.isFinite(h) || !Number.isFinite(value)) return;
+    try {
+      const res = await api.post('/moistair/reverse', { h_jkg: h, other, value, p_pa: pAtm() });
+      clearError(revErrors);
+      const items = [];
+      const rows = res.solutions.map((s, i) => {
+        if (i === 0) {
+          items.push(
+            { label: '干球温度 t', v: s.t_k, quantity: 'temperature', emphasis: true },
+            { label: '相对湿度 φ', v: s.rh_pct, quantity: 'percent' },
+            { label: '含湿量 d', v: s.w_kgkg, quantity: 'humidity_ratio' },
+            { label: '湿球温度 tw', v: s.tw_k, quantity: 'temperature' },
+            { label: '露点温度 tdp', v: s.tdp_k, quantity: 'temperature' },
+            { label: '状态', text: s.phase },
+          );
+        }
+        return [`解 ${i + 1}`, U.show(s.t_k, 'temperature').text, U.show(s.rh_pct, 'percent').text, U.show(s.w_kgkg, 'humidity_ratio').text];
+      });
+      renderResult(revResults, {
+        mediumLabel: '湿空气反查',
+        source: 'ASHRAE 湿空气模型',
+        warnings: res.count > 1 ? ['存在多个温度解，请按相区选择'] : [],
+        items,
+        table: {
+          headers: ['解', `温度（${U.symbol('temperature')}）`, `相对湿度（${U.symbol('percent')}）`, `含湿量（${U.symbol('humidity_ratio')}）`],
+          rows,
+          note: res.count === 0 ? '在合理温度范围内无解。' : '',
+        },
+      });
+      setExport(revExport, { title: '湿空气反查', rows: baseRows(items) });
+    } catch (err) {
+      showError(revErrors, err);
+    }
+  }
+
+  function refresh() {
+    if ($('#ma-mode .seg.active')?.dataset.mode === 'reverse') refreshReverse();
+    else refreshState();
+  }
+
+  $$('#ma-mode .seg').forEach((b) => b.addEventListener('click', () => {
+    st.mode = b.dataset.mode;
+    $$('#ma-mode .seg').forEach((x) => x.classList.toggle('active', x === b));
+    $('#ma-state-pane').hidden = st.mode !== 'state';
+    $('#ma-reverse-pane').hidden = st.mode !== 'reverse';
+    refresh();
+  }));
+
+  $('#mr-other').addEventListener('change', () => { setupReverseUnits(); refresh(); });
+
+  section.addEventListener('input', debounce(refresh, 250));
+  section.addEventListener('change', (e) => { if (e.target.matches('select')) refresh(); });
+  section.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches('input')) refresh(); });
+
+  setupReverseUnits();
+  buildFields();
+  registerPanel('moistair', { refresh });
+}
+
+/* ---------------- 单位换算 ---------------- */
+
+function initConvertPanel() {
+  const qSelect = $('#cv-quantity');
+  const from = $('#cv-from');
+  const to = $('#cv-to');
+  const value = $('#cv-value');
+  const errors = $('#cv-errors');
+  const results = $('#cv-results');
+  const exportBar = $('#cv-export');
+
+  for (const q of U.quantities()) {
+    const o = el('option', null, U.label(q));
+    o.value = q;
+    qSelect.append(o);
+  }
+
+  function rebuild() {
+    const q = qSelect.value;
+    fillUnits(from, q);
+    fillUnits(to, q);
+    const units = U.list(q).map((u) => u.unit);
+    const def = U.display(q);
+    from.value = def;
+    to.value = units.find((u) => u !== def) || def;
+    refresh();
+  }
+
+  async function refresh() {
+    const q = qSelect.value;
+    if (value.value.trim() === '' || !q) return;
+    try {
+      const res = await api.post('/units/convert', {
+        value: Number(value.value), quantity: q, from_unit: from.value, to_unit: to.value,
+      });
+      clearError(errors);
+      const fromU = U.unit(q, from.value);
+      const toU = U.unit(q, to.value);
+      const items = [
+        { label: `${value.value} ${fromU?.symbol || from.value} =`, text: `${fmtNumber(res.value)} ${toU?.symbol || to.value}`, emphasis: true },
+      ];
+      renderResult(results, { mediumLabel: U.label(q), source: '单位换算表由后端 /api/v1/meta 下发', items });
+      setExport(exportBar, { title: `${U.label(q)}单位换算`, rows: [[`${value.value} ${fromU?.symbol || from.value}`, fmtNumber(res.value), toU?.symbol || to.value]] });
+    } catch (err) {
+      showError(errors, err);
+    }
+  }
+
+  qSelect.addEventListener('change', rebuild);
+  from.addEventListener('change', refresh);
+  to.addEventListener('change', refresh);
+  value.addEventListener('input', debounce(refresh, 250));
+
+  rebuild();
+  registerPanel('convert', { refresh });
+}
+
+/* ---------------- 单位抽屉 ---------------- */
+
+function buildUnitDrawer() {
+  const body = $('#unit-drawer-body');
+  body.innerHTML = '';
+  for (const q of U.quantities()) {
+    const row = el('div', 'drawer-row');
+    row.append(el('span', null, U.label(q)));
+    const select = el('select');
+    for (const u of U.list(q)) {
+      const o = el('option', null, u.symbol || u.unit);
+      o.value = u.unit;
+      select.append(o);
+    }
+    select.value = U.display(q);
+    select.addEventListener('change', () => {
+      U.set(q, select.value);
+      const panel = panels[currentPanel];
+      if (panel?.refresh) panel.refresh();
+    });
+    row.append(select);
+    body.append(row);
+  }
+}
+
+/* ---------------- 启动 ---------------- */
+
+async function boot() {
+  try {
+    META = await api.meta();
+    U = new Units(META);
+    $('#app-version').textContent = `v${META.app.version}`;
+    const health = await api.health();
+    const h = $('#health');
+    h.textContent = `服务正常 · 数据 ${health.versions.data}`;
+    h.classList.add('ok');
+    const fv = $('#footer-versions');
+    fv.textContent = `物性库 CoolProp ${health.versions.coolprop} · Python ${health.versions.python}`;
+
+    buildUnitDrawer();
+    initStatePanel().syncMedium();
+    initDuctPanel();
+    initWaterPanel();
+    initRefrigPanel();
+    initMoistAirPanel();
+    initConvertPanel();
+
+    $$('.nav-item').forEach((b) => b.addEventListener('click', () => switchPanel(b.dataset.panel)));
+    $$('[data-jump]').forEach((b) => b.addEventListener('click', () => {
+      switchPanel(b.dataset.jump);
+      if (b.dataset.media) {
+        const mediaBtn = $(`#state-media .seg[data-medium="${b.dataset.media}"]`);
+        if (mediaBtn) mediaBtn.click();
+      }
+    }));
+
+    $('#btn-units').addEventListener('click', () => { $('#unit-drawer').hidden = false; });
+    $('#btn-units-close').addEventListener('click', () => { $('#unit-drawer').hidden = true; });
+    $('#btn-units-reset').addEventListener('click', () => {
+      U.reset();
+      buildUnitDrawer();
+      const panel = panels[currentPanel];
+      if (panel?.refresh) panel.refresh();
+      toast('已恢复默认单位');
+    });
+    $('#btn-site').addEventListener('click', () => {
+      document.body.classList.toggle('site-mode');
+      const on = document.body.classList.contains('site-mode');
+      localStorage.setItem('hvac.siteMode', on ? '1' : '0');
+      $('#btn-site').textContent = on ? '退出现场模式' : '现场模式';
+    });
+    if (localStorage.getItem('hvac.siteMode') === '1') {
+      document.body.classList.add('site-mode');
+      $('#btn-site').textContent = '退出现场模式';
+    }
+
+    switchPanel('state');
+  } catch (err) {
+    const h = $('#health');
+    h.textContent = '服务未连接';
+    h.classList.add('bad');
+    document.body.innerHTML = `<div style="padding:40px;font-family:system-ui">
+      <h2>无法加载应用</h2>
+      <p>${err.message || err}</p>
+      <p>请确认计算服务已启动（开发态运行 <code>python backend/run.py</code>）。</p>
+    </div>`;
+  }
+}
+
+boot();
