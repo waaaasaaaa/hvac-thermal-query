@@ -201,6 +201,10 @@ function renderResult(container, {
   mediumLabel, phase, reference, source, warnings = [], items = [], table = null, note = '',
 }) {
   container.innerHTML = '';
+  const heading = el('div', 'results-heading');
+  heading.append(el('div', 'results-title', '计算结果'));
+  heading.append(el('span', 'results-status', '已按当前输入更新'));
+  container.append(heading);
   const head = el('div', 'result-head');
   if (mediumLabel) head.append(badge(mediumLabel));
   if (phase) head.append(badge(phase, 'ref'));
@@ -259,7 +263,7 @@ function registerPanel(name, controller) {
 function initStatePanel() {
   const section = $('#panel-state');
   const mediaBox = $('#state-media');
-  const pairBox = $('#state-pairs');
+  const pairBox = $('#state-pair-select');
   const fieldsBox = $('#state-fields');
   const errors = $('#state-errors');
   const results = $('#state-results');
@@ -303,6 +307,11 @@ function initStatePanel() {
     return META.media.find((m) => m.medium === st.medium);
   }
 
+  pairBox.addEventListener('change', () => {
+    st.pair = pairBox.value.split(',');
+    syncPair();
+  });
+
   function syncMedium() {
     $$('.seg', mediaBox).forEach((b) => b.classList.toggle('active', b.dataset.medium === st.medium));
     const def = mediaDef();
@@ -310,14 +319,9 @@ function initStatePanel() {
     refWrap.hidden = st.medium !== 'refrigerant';
     pairBox.innerHTML = '';
     for (const pair of def.pairs) {
-      const c = el('button', 'chip', pair.map((k) => PARAM[k]?.label.split(' ')[0] || k).join(' + '));
-      c.type = 'button';
-      c.dataset.pair = pair.join(',');
-      c.addEventListener('click', () => {
-        st.pair = pair;
-        syncPair();
-      });
-      pairBox.append(c);
+      const option = el('option', null, pair.map((k) => PARAM[k]?.label.split(' ')[0] || k).join(' + '));
+      option.value = pair.join(',');
+      pairBox.append(option);
     }
     if (!st.pair || !def.pairs.some((p) => p.join(',') === st.pair.join(','))) {
       st.pair = def.pairs[0];
@@ -326,7 +330,7 @@ function initStatePanel() {
   }
 
   function syncPair() {
-    $$('.chip', pairBox).forEach((c) => c.classList.toggle('active', c.dataset.pair === st.pair.join(',')));
+    pairBox.value = st.pair.join(',');
     fieldsBox.innerHTML = '';
     for (const key of st.pair) {
       fieldsBox.append(buildParamField(key));

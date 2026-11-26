@@ -9,38 +9,80 @@
 <body>
   <header class="topbar">
     <div class="brand">
-      <span class="brand-mark">HVAC</span>
-      <span class="brand-title">暖通热力参数查询</span>
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none"><path d="M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6 5.6 18.4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="12" cy="12" r="3.2" fill="currentColor"/></svg>
+      </span>
+      <span class="brand-copy">
+        <span class="brand-title">暖通热力参数查询</span>
+        <span class="brand-subtitle">HVAC ENGINEERING TOOLKIT</span>
+      </span>
       <span class="version" id="app-version"></span>
     </div>
     <div class="topbar-actions">
       <span class="health" id="health" title="服务状态">连接中…</span>
-      <button class="btn ghost" id="btn-units" type="button">显示单位</button>
-      <button class="btn ghost" id="btn-site" type="button">现场模式</button>
+      <span class="topbar-divider" aria-hidden="true"></span>
+      <button class="btn ghost" id="btn-units" type="button">
+        <svg class="btn-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10M14 4v6M6 14v6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        显示单位
+      </button>
+      <button class="btn ghost" id="btn-site" type="button">
+        <svg class="btn-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M8 4H4v4M16 4h4v4M20 16v4h-4M8 20H4v-4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        现场模式
+      </button>
     </div>
   </header>
 
   <div class="layout">
     <nav class="sidenav" id="sidenav" aria-label="工作流导航">
-      <button class="nav-item active" data-panel="state" type="button">状态点</button>
-      <button class="nav-item" data-panel="duct" type="button">风系统</button>
-      <button class="nav-item" data-panel="water" type="button">水系统</button>
-      <button class="nav-item" data-panel="refrig" type="button">制冷剂</button>
-      <button class="nav-item" data-panel="moistair" type="button">湿空气</button>
-      <button class="nav-item" data-panel="convert" type="button">单位换算</button>
-      <div class="nav-sep">规划中</div>
-      <button class="nav-item locked" data-panel="cycle" type="button">制冷循环 <span class="lock">未开放</span></button>
-      <button class="nav-item locked" data-panel="steam" type="button">蒸汽表 <span class="lock">V1.1</span></button>
+      <div class="nav-sep">计算工具</div>
+      <button class="nav-item active" data-panel="state" type="button">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="8" stroke="currentColor" stroke-width="1.7"/><circle cx="12" cy="12" r="2.5" fill="currentColor"/><path d="M12 4v3M20 12h-3M12 20v-3M4 12h3" stroke="currentColor" stroke-width="1.7"/></svg>
+        <span>状态点</span>
+      </button>
+      <button class="nav-item" data-panel="duct" type="button">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M3 8h10a3 3 0 1 0-3-3M3 12h15a3 3 0 1 1-3 3M3 16h6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+        <span>风系统</span>
+      </button>
+      <button class="nav-item" data-panel="water" type="button">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3S6 9.3 6 14a6 6 0 0 0 12 0c0-4.7-6-11-6-11Z" stroke="currentColor" stroke-width="1.7"/><path d="M9 15a3 3 0 0 0 3 3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+        <span>水系统</span>
+      </button>
+      <button class="nav-item" data-panel="refrig" type="button">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="m9 4 3 2 3-2M9 20l3-2 3 2M3.5 10l3.5-1-.5-3.5M20.5 14l-3.5 1 .5 3.5M6.5 17.5 7 14l-3.5-1M17.5 6.5 17 10l3.5 1" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span>制冷剂</span>
+      </button>
+      <button class="nav-item" data-panel="moistair" type="button">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M7 17a4 4 0 1 1 .8-7.9A5.5 5.5 0 0 1 18 7a5 5 0 0 1 0 10H7Z" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M9 20h6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+        <span>湿空气</span>
+      </button>
+      <button class="nav-item" data-panel="convert" type="button">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 8h14M15 5l3 3-3 3M20 16H6M9 13l-3 3 3 3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span>单位换算</span>
+      </button>
+      <div class="nav-sep nav-sep-later">规划中</div>
+      <button class="nav-item locked" data-panel="cycle" type="button">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M7 7a7 7 0 0 1 11.5 2M17 17A7 7 0 0 1 5.5 15" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="m16 4 2.5 5L21 6M8 20l-2.5-5L3 18" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span>制冷循环</span><span class="lock">未开放</span>
+      </button>
+      <button class="nav-item locked" data-panel="steam" type="button">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2" stroke="currentColor" stroke-width="1.7"/><path d="M4 9h16M9 9v11M13 13h3M13 16h3" stroke="currentColor" stroke-width="1.7"/></svg>
+        <span>蒸汽表</span><span class="lock">V1.1</span>
+      </button>
+      <div class="sidenav-foot">
+        <span class="offline-dot" aria-hidden="true"></span>
+        <div><strong>本地离线运行</strong><span>计算数据仅保留在本机</span></div>
+      </div>
     </nav>
 
     <main class="workspace">
       <!-- 状态点 -->
       <section class="panel active" id="panel-state">
-        <div class="panel-head">
+        <div class="panel-head state-head">
+          <span class="eyebrow">01 / THERMODYNAMIC STATE</span>
           <h2>状态点计算器</h2>
-          <p class="hint">选择介质与两个独立参数，输入即出。结果区固定显示介质、相区与焓基准。</p>
+          <p class="hint">选择介质与两个独立参数，实时求解完整热力状态。</p>
         </div>
-        <div class="toolbar">
+        <div class="toolbar state-config">
           <div class="segmented" id="state-media" role="tablist"></div>
           <label class="inline-field" id="state-fluid-wrap" hidden>
             <span>工质</span>
@@ -51,19 +93,31 @@
             <select id="state-reference"></select>
           </label>
         </div>
-        <div class="toolbar">
-          <span class="toolbar-label">参数对</span>
-          <div class="chips" id="state-pairs"></div>
+        <div class="state-workbench">
+          <section class="instrument state-input-panel" aria-label="已知条件">
+            <div class="instrument-head"><strong>已知条件</strong><span>INPUT · AUTO</span></div>
+            <div class="instrument-body">
+              <label class="pair-picker">
+                <span>参数组合</span>
+                <select id="state-pair-select"></select>
+              </label>
+              <div class="fields" id="state-fields"></div>
+              <div class="input-footnote">输入后自动计算 · 单位可独立切换</div>
+            </div>
+            <div class="errors" id="state-errors" aria-live="polite"></div>
+          </section>
+          <section class="instrument state-output-panel" aria-label="状态参数">
+            <div class="instrument-head"><strong>状态参数</strong><span>OUTPUT · LIVE</span></div>
+            <div class="results" id="state-results"></div>
+            <div class="export-bar" id="state-export"></div>
+          </section>
         </div>
-        <div class="fields" id="state-fields"></div>
-        <div class="errors" id="state-errors" aria-live="polite"></div>
-        <div class="results" id="state-results"></div>
-        <div class="export-bar" id="state-export"></div>
       </section>
 
       <!-- 风系统 -->
       <section class="panel" id="panel-duct">
         <div class="panel-head">
+          <span class="eyebrow">暖通工程计算</span>
           <h2>风系统</h2>
           <p class="hint">按风速或比摩阻吸附标准规格；也可由三量反查（风量、风速、管径、比摩阻任选两个）。</p>
         </div>
@@ -141,6 +195,7 @@
       <!-- 水系统 -->
       <section class="panel" id="panel-water">
         <div class="panel-head">
+          <span class="eyebrow">暖通工程计算</span>
           <h2>水系统</h2>
           <p class="hint">冷热量—流量—温差换算，以及按流速或比摩阻选管径。水物性按 IAPWS-IF97 随温度修正。</p>
         </div>
@@ -184,6 +239,7 @@
       <!-- 制冷剂 -->
       <section class="panel" id="panel-refrig">
         <div class="panel-head">
+          <span class="eyebrow">暖通工程计算</span>
           <h2>制冷剂</h2>
           <p class="hint">物性由状态方程实时计算，不查预生成表。混合物区分泡点与露点，结果标注焓基准。</p>
         </div>
@@ -251,6 +307,7 @@
       <!-- 湿空气 -->
       <section class="panel" id="panel-moistair">
         <div class="panel-head">
+          <span class="eyebrow">暖通工程计算</span>
           <h2>湿空气</h2>
           <p class="hint">ASHRAE 湿空气模型，饱和线采用 Hyland-Wexler 公式；φ 超过 100% 时提示过饱和但不报错。</p>
         </div>
@@ -285,6 +342,7 @@
       <!-- 单位换算 -->
       <section class="panel" id="panel-convert">
         <div class="panel-head">
+          <span class="eyebrow">暖通工程计算</span>
           <h2>单位换算</h2>
           <p class="hint">换算表由后端 /api/v1/meta 下发。冷吨区分美制与日制，默认美制并在单位名称中标注。</p>
         </div>
