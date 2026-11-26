@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Query
+import asyncio
+
+from fastapi import APIRouter, Query, Request
+from fastapi.responses import StreamingResponse
 
 from ...core import duct, metadata, moist_air, refrigerant, state, steam, water_pipe
+from ...lifecycle import STREAM_PING_S, get_lifecycle
 from . import schemas
 
 router = APIRouter()
@@ -140,3 +144,44 @@ def steam_saturation(req: schemas.SteamSaturationRequest) -> dict:
 def steam_state(req: schemas.SteamStateRequest) -> dict:
     result = state.state_point("steam", req.pair, req.values)
     return _with_meta(result)
+
+
+# ---- 页面生命周期：关闭最后一个页面后停止本地服务 ----
+
+@router.get("/lifecycle", summary="关页停服设置与当前页面数")
+def lifecycle_status() -> dict:
+    return get_lifecycle().status()
+
+
+@router.post("/lifecycle", summary="设置关闭页面后是否停止本地服务")
+def lifecycle_set(req: schemas.LifecyclePolicyRequest) -> dict:
+    return get_lifecycle().set_close_on_leave(req.close_on_leave)
+
+
+@router.post("/lifecycle/leave", summary="页面关闭通知（sendBeacon）")
+def lifecycle_leave(conn: str = Query(..., min_length=1, max_length=64)) -> dict:
+    get_lifecycle().leave(conn)
+    return {"ok": True}
+
+
+@router.get("/lifecycle/stream", summary="页面存活连接（SSE）")
+async def lifecycle_stream(request: Request, conn: str = Query(..., min_length=1, max_length=64)):
+    lc = get_lifecycle()
+    lc.connect(conn)
+
+    async def events():
+        try:
+            yield "retry: 2000\n\n: connected\n\n"
+            while not lc.stopping:
+                await asyncio.sleep(STREAM_PING_S)
+                if await request.is_disconnected():
+                    break
+                yield ": ping\n\n"
+        finally:
+            lc.disconnect(conn)
+
+    return StreamingResponse(
+        events(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
+    )

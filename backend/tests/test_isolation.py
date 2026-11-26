@@ -70,13 +70,23 @@ def test_serve_random_port_and_browser(monkeypatch):
     import app.main as main
 
     calls = {}
-    monkeypatch.setattr(uvicorn, "run", lambda *a, **k: calls.update(k))
+
+    class FakeServer:
+        def __init__(self, config):
+            calls["host"] = config.host
+            calls["port"] = config.port
+
+        def run(self):
+            calls["run"] = True
+
+    monkeypatch.setattr(uvicorn, "Server", FakeServer)
     monkeypatch.setattr(main.webbrowser, "open", lambda url: calls.update(url=url))
     main.serve(port=8123, open_browser=True)
     time.sleep(1.4)
     assert calls["host"] == "127.0.0.1"
     assert calls["port"] == 8123
     assert calls["url"] == "http://127.0.0.1:8123/"
+    assert calls["run"] is True
 
 
 def test_free_port_is_available():

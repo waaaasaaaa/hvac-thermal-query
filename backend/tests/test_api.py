@@ -156,6 +156,7 @@ def test_openapi_covers_all_routes(client):
         "/api/v1/duct/size", "/api/v1/duct/friction",
         "/api/v1/water/flow", "/api/v1/water/pipe",
         "/api/v1/steam/saturation", "/api/v1/units/convert",
+        "/api/v1/lifecycle", "/api/v1/lifecycle/stream", "/api/v1/lifecycle/leave",
     ]:
         assert path in paths, path
 

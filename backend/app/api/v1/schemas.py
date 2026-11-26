@@ -129,3 +129,7 @@ class SteamSaturationRequest(BaseModel):
 class SteamStateRequest(BaseModel):
     pair: tuple[str, str]
     values: dict[str, float]
+
+
+class LifecyclePolicyRequest(BaseModel):
+    close_on_leave: bool

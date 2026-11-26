@@ -122,13 +122,19 @@ def _free_port() -> int:
 def serve(port: int = 0, open_browser: bool = True) -> None:
     import uvicorn
 
+    from .lifecycle import get_lifecycle
+
     if port <= 0:
         port = _free_port()
     url = f"http://127.0.0.1:{port}/"
     print(f"暖通热力参数查询已启动：{url}  （接口文档 {url}api/docs）")
     if open_browser:
         threading.Timer(1.2, lambda: webbrowser.open(url)).start()
-    uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning")
+    config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning", timeout_graceful_shutdown=3)
+    server = uvicorn.Server(config)
+    get_lifecycle().start_watchdog(lambda: setattr(server, "should_exit", True))
+    server.run()
+    print("页面已关闭，本地服务已停止")
 
 
 if __name__ == "__main__":

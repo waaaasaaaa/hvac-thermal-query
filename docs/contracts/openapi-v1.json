@@ -696,6 +696,146 @@
           }
         }
       }
+    },
+    "/api/v1/lifecycle": {
+      "get": {
+        "summary": "关页停服设置与当前页面数",
+        "operationId": "lifecycle_status_api_v1_lifecycle_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Lifecycle Status Api V1 Lifecycle Get"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "设置关闭页面后是否停止本地服务",
+        "operationId": "lifecycle_set_api_v1_lifecycle_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LifecyclePolicyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Lifecycle Set Api V1 Lifecycle Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/lifecycle/leave": {
+      "post": {
+        "summary": "页面关闭通知（sendBeacon）",
+        "operationId": "lifecycle_leave_api_v1_lifecycle_leave_post",
+        "parameters": [
+          {
+            "name": "conn",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "title": "Conn"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Lifecycle Leave Api V1 Lifecycle Leave Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/lifecycle/stream": {
+      "get": {
+        "summary": "页面存活连接（SSE）",
+        "operationId": "lifecycle_stream_api_v1_lifecycle_stream_get",
+        "parameters": [
+          {
+            "name": "conn",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "title": "Conn"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -909,6 +1049,19 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "LifecyclePolicyRequest": {
+        "properties": {
+          "close_on_leave": {
+            "type": "boolean",
+            "title": "Close On Leave"
+          }
+        },
+        "type": "object",
+        "required": [
+          "close_on_leave"
+        ],
+        "title": "LifecyclePolicyRequest"
       },
       "MoistAirReverseRequest": {
         "properties": {

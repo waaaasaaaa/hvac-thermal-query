@@ -55,6 +55,9 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .btn:hover { color: var(--ink); background: #f4f6f7; border-color: #9fadb5; }
 .btn.ghost { color: #aab5be; background: transparent; border-color: #38434c; }
 .btn.ghost:hover { color: #e3e9ec; background: #242f38; border-color: #53616c; }
+.btn.ghost.is-on { color: #8fd8cf; background: #1b2a2b; border-color: #3f6a66; }
+.btn.ghost.is-on:hover { color: #b6ebe4; background: #213335; border-color: #578e87; }
+.btn:disabled { cursor: default; opacity: .55; }
 .btn.small { min-height: 29px; padding: 4px 9px; font-size: 11px; }
 .btn-icon { width: 16px; height: 16px; flex: 0 0 auto; }
 

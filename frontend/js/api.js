@@ -35,7 +35,20 @@ export const api = {
   meta: () => request('/meta'),
   get: (path) => request(path),
   post: (path, body) => request(path, { method: 'POST', body: JSON.stringify(body) }),
+  lifecycle: () => request('/lifecycle'),
+  setLifecycle: (closeOnLeave) => request('/lifecycle', {
+    method: 'POST',
+    body: JSON.stringify({ close_on_leave: closeOnLeave }),
+  }),
 };
+
+export function lifecycleStreamUrl(conn) {
+  return `${BASE}/lifecycle/stream?conn=${encodeURIComponent(conn)}`;
+}
+
+export function lifecycleLeaveUrl(conn) {
+  return `${BASE}/lifecycle/leave?conn=${encodeURIComponent(conn)}`;
+}
 
 export function debounce(fn, wait = 250) {
   let timer = null;

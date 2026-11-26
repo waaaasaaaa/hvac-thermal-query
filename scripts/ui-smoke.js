@@ -16,7 +16,8 @@ fs.mkdirSync(OUT, { recursive: true });
   page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
 
   const log = (k, v) => console.log(`${k.padEnd(22)} ${v}`);
-  await page.goto(BASE, { waitUntil: 'networkidle' });
+  // 页面保持一条 SSE 存活连接，不能用 networkidle 等待
+  await page.goto(BASE, { waitUntil: 'domcontentloaded' });
   await page.waitForTimeout(700);
 
   log('title', await page.title());

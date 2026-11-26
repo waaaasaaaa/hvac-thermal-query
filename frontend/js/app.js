@@ -1,4 +1,4 @@
-import { api, ApiError, debounce } from './api.js';
+import { api, ApiError, debounce, lifecycleLeaveUrl, lifecycleStreamUrl } from './api.js';
 import { Units, fmtNumber } from './units.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -1281,9 +1281,69 @@ function buildUnitDrawer() {
   }
 }
 
+/* ---------------- 页面生命周期（关页停服） ---------------- */
+
+function initLifecycle() {
+  const btn = $('#btn-lifecycle');
+  const label = $('#btn-lifecycle-label');
+  if (!btn) return;
+  const conn = (crypto.randomUUID && crypto.randomUUID())
+    || `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+  let enabled = true;
+  let busy = false;
+
+  function render() {
+    btn.classList.toggle('is-on', enabled);
+    btn.setAttribute('aria-pressed', String(enabled));
+    if (label) label.textContent = enabled ? '关页停服：开' : '关页停服：关';
+    btn.title = enabled
+      ? '已开启：关闭最后一个页面后停止本地计算服务；点击改为后台常驻'
+      : '已关闭：关闭页面后本地计算服务继续运行；点击开启关页停服';
+  }
+
+  function applyStatus(status) {
+    if (!status || typeof status.close_on_leave !== 'boolean') return;
+    enabled = status.close_on_leave;
+    render();
+  }
+
+  const source = typeof EventSource !== 'undefined'
+    ? new EventSource(lifecycleStreamUrl(conn))
+    : null;
+  if (source) source.onerror = () => {};
+
+  window.addEventListener('pagehide', (event) => {
+    if (event.persisted) return;
+    source?.close();
+    try { navigator.sendBeacon(lifecycleLeaveUrl(conn)); } catch { /* 关闭时尽力而为 */ }
+  });
+
+  const sync = () => { api.lifecycle().then(applyStatus).catch(() => {}); };
+  window.addEventListener('focus', sync);
+
+  btn.addEventListener('click', async () => {
+    if (busy) return;
+    busy = true;
+    btn.disabled = true;
+    try {
+      applyStatus(await api.setLifecycle(!enabled));
+      toast(enabled ? '已开启：关闭页面后停止本地服务' : '已关闭：后台服务保持运行');
+    } catch (err) {
+      toast(err.message || '设置失败，请确认服务仍在运行');
+    } finally {
+      busy = false;
+      btn.disabled = false;
+    }
+  });
+
+  render();
+  sync();
+}
+
 /* ---------------- 启动 ---------------- */
 
 async function boot() {
+  initLifecycle();
   try {
     META = await api.meta();
     U = new Units(META);
