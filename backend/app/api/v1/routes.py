@@ -7,7 +7,7 @@ import asyncio
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import StreamingResponse
 
-from ...core import duct, metadata, moist_air, refrigerant, state, steam, water_pipe
+from ...core import coolprop_rt, duct, metadata, moist_air, refrigerant, state, steam, water_pipe
 from ...lifecycle import STREAM_PING_S, get_lifecycle
 from . import schemas
 
@@ -176,6 +176,8 @@ async def lifecycle_stream(request: Request, conn: str = Query(..., min_length=1
                 await asyncio.sleep(STREAM_PING_S)
                 if await request.is_disconnected():
                     break
+                # 首屏已加载完，此时预热物性库不会与页面请求抢 GIL
+                coolprop_rt.start()
                 yield ": ping\n\n"
         finally:
             lc.disconnect(conn)

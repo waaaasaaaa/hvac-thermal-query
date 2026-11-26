@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
-import CoolProp.CoolProp as CP
-
 from . import moist_air, refrigerant, steam
+from .coolprop_rt import CP
 from .errors import DomainError, require
 
 MEDIA = {

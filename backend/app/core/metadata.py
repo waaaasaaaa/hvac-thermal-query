@@ -4,9 +4,7 @@ from __future__ import annotations
 
 import platform
 
-import CoolProp
-
-from . import dataset, refrigerant
+from . import coolprop_rt, dataset, refrigerant
 from .errors import DomainError
 
 APP_NAME = "暖通热力参数查询"
@@ -70,7 +68,7 @@ def versions() -> dict[str, str]:
     return {
         "app": APP_VERSION,
         "data": dataset.data_version(),
-        "coolprop": CoolProp.__version__,
+        "coolprop": coolprop_rt.version(),
         "python": platform.python_version(),
     }
 
@@ -114,12 +112,16 @@ def health() -> dict:
 
 
 def meta() -> dict:
+    # 临界参数需要物性库；预热完成前不给这些字段，避免首屏 /meta 等 CoolProp 导入
+    warmed = coolprop_rt.ready()
     fluid_rows = []
     for row in refrigerant.fluids():
-        try:
-            info = refrigerant.fluid_info(row["fluid"])
-        except DomainError:
-            info = {}
+        info = {}
+        if warmed:
+            try:
+                info = refrigerant.fluid_info(row["fluid"])
+            except DomainError:
+                info = {}
         fluid_rows.append({
             "fluid": row["fluid"],
             "name": row["name"],

@@ -4,9 +4,8 @@ from __future__ import annotations
 
 import math
 
-import CoolProp.CoolProp as CP
-
 from . import dataset
+from .coolprop_rt import CP
 from .errors import DomainError, require
 from .fluid import darcy_weisbach, solve_diameter_for_rm
 

@@ -35,6 +35,8 @@ hiddenimports = (
         "uvicorn.lifespan.on",
         "uvicorn.lifespan.off",
     ]
+    # 运行期改为 coolprop_rt 动态导入，静态分析看不到，必须显式声明
+    + ["CoolProp", "CoolProp.CoolProp"]
     + coolprop_hidden
 )
 

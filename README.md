@@ -104,7 +104,9 @@ cd ..
 .venv\Scripts\pyinstaller.exe --noconfirm --clean hvac.spec
 ```
 
-one-folder 输出位于 `dist/HVACThermoQuery/`：包体 70 MB，冷启动约 1.5 s（本机实测）。详见 `docs/交付说明.md`。
+one-folder 输出位于 `dist/HVACThermoQuery/`：包体 70 MB，进程启动到端口可访问约 0.43 s
+（本机热缓存实测；物性库在页面加载后后台预热）。计时：`python scripts/startup_bench.py --runs 5`。
+详见 `docs/交付说明.md` 与 `docs/启动提速方案.md`。
 
 ## 明确的口径与假设
 

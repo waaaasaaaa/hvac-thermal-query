@@ -65,11 +65,20 @@ def test_missing_data_file_has_readable_error(tmp_path, monkeypatch):
 
 
 def test_serve_random_port_and_browser(monkeypatch):
+    """服务真正可连接后才打开浏览器（BE-12 + 启动提速 S1）。"""
+    import socket
+    import threading
+
     import uvicorn
 
     import app.main as main
 
     calls = {}
+    opened = threading.Event()
+    listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    listener.bind(("127.0.0.1", 0))
+    listener.listen(8)
+    port = listener.getsockname()[1]
 
     class FakeServer:
         def __init__(self, config):
@@ -78,15 +87,59 @@ def test_serve_random_port_and_browser(monkeypatch):
 
         def run(self):
             calls["run"] = True
+            opened.wait(5.0)  # 真实服务在此常驻
+
+    def fake_open(url):
+        calls["url"] = url
+        opened.set()
+
+    monkeypatch.setattr(uvicorn, "Server", FakeServer)
+    monkeypatch.setattr(main.webbrowser, "open", fake_open)
+    monkeypatch.setattr(main.coolprop_rt, "start", lambda: None)
+    try:
+        main.serve(port=port, open_browser=True)
+    finally:
+        listener.close()
+
+    assert calls["host"] == "127.0.0.1"
+    assert calls["port"] == port
+    assert calls.get("url") == f"http://127.0.0.1:{port}/"
+    assert calls.get("run") is True
+
+
+def test_browser_waits_for_listening(monkeypatch):
+    """端口没人监听就不抢着打开浏览器。"""
+    import socket
+    import threading
+
+    import uvicorn
+
+    import app.main as main
+
+    probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    probe.bind(("127.0.0.1", 0))
+    port = probe.getsockname()[1]
+    probe.close()  # 该端口此刻无人监听
+
+    release = threading.Event()
+    calls = {}
+
+    class FakeServer:
+        def __init__(self, config):
+            pass
+
+        def run(self):
+            release.wait(5.0)
 
     monkeypatch.setattr(uvicorn, "Server", FakeServer)
     monkeypatch.setattr(main.webbrowser, "open", lambda url: calls.update(url=url))
-    main.serve(port=8123, open_browser=True)
-    time.sleep(1.4)
-    assert calls["host"] == "127.0.0.1"
-    assert calls["port"] == 8123
-    assert calls["url"] == "http://127.0.0.1:8123/"
-    assert calls["run"] is True
+    monkeypatch.setattr(main.coolprop_rt, "start", lambda: None)
+    runner = threading.Thread(target=lambda: main.serve(port=port, open_browser=True), daemon=True)
+    runner.start()
+    time.sleep(0.8)
+    assert "url" not in calls
+    release.set()
+    runner.join(6.0)
 
 
 def test_free_port_is_available():

@@ -5,8 +5,7 @@ FR-601 饱和水蒸气表；同时为状态点计算器提供水 / 蒸汽介质�
 
 from __future__ import annotations
 
-import CoolProp.CoolProp as CP
-
+from .coolprop_rt import CP
 from .errors import DomainError, require
 
 FLUID = "IF97::Water"

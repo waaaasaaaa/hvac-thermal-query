@@ -8,9 +8,8 @@ from __future__ import annotations
 
 import threading
 
-import CoolProp.CoolProp as CP
-
 from . import dataset
+from .coolprop_rt import CP
 from .errors import DomainError, require
 
 SOURCE = "CoolProp 8.1.0（Helmholtz 型多参数状态方程，数据源 REFPROP/ASHRAE）"
