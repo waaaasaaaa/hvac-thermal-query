@@ -137,6 +137,22 @@ fs.mkdirSync(OUT, { recursive: true });
   log('cycle override cards', await page.locator('#cy-results .card').count());
   await page.screenshot({ path: path.join(OUT, '12b-cycle-regen.png'), fullPage: true });
 
+  // 双级压缩（中间完全冷却）
+  await page.click('#cy-type .seg[data-cycle="two_stage_complete"]');
+  await page.waitForTimeout(900);
+  log('cycle 2stage rows', await page.locator('#cy-results tbody tr').count());
+  log('cycle 2stage cards', await page.locator('#cy-results .card').count());
+  await page.screenshot({ path: path.join(OUT, '12c-cycle-2stage.png'), fullPage: true });
+
+  // 复叠式（R404A + R134a）
+  await page.click('#cy-type .seg[data-cycle="cascade"]');
+  await page.selectOption('#cy-fluid', 'R404A');
+  await page.waitForTimeout(900);
+  log('cascade rows', await page.locator('#cy-results tbody tr').count());
+  log('cascade cards', await page.locator('#cy-results .card').count());
+  await page.screenshot({ path: path.join(OUT, '12d-cycle-cascade.png'), fullPage: true });
+  await page.selectOption('#cy-fluid', 'R134a');
+
   // 错误提示（非法输入）
   await page.click('.nav-item[data-panel="state"]');
   await page.click('#state-media .seg[data-medium="moist_air"]');

@@ -140,18 +140,34 @@ class SteamStateRequest(BaseModel):
 
 class CycleSolveRequest(BaseModel):
     fluid: str
-    cycle: Literal["basic", "superheat_subcool", "regenerator"]
-    t_evap_k: float = Field(..., description="蒸发温度 K（按露点取蒸发压力）")
-    t_cond_k: float = Field(..., description="冷凝温度 K（按泡点取冷凝压力）")
-    superheat_k: float = Field(5.0, description="吸气过热度 K；basic 模板强制为 0")
+    cycle: Literal[
+        "basic", "superheat_subcool", "regenerator",
+        "two_stage_complete", "two_stage_incomplete", "cascade",
+    ]
+    t_evap_k: float = Field(..., description="蒸发温度 K（按露点取蒸发压力）；复叠式为低温级蒸发温度")
+    t_cond_k: float = Field(..., description="冷凝温度 K（按泡点取冷凝压力）；复叠式为高温级冷凝温度")
+    superheat_k: float = Field(5.0, description="吸气过热度 K；basic 模板强制为 0；双级/复叠不适用")
     subcool_k: float = Field(3.0, description="液体过冷度 K；basic 强制 0，regenerator 由回热器能量平衡确定")
-    eta_isen: float = Field(0.80, gt=0, le=1, description="压缩机等熵效率；指定排气温度时仅用于反算实际效率")
-    q_evap_kw: float | None = Field(None, gt=0, description="制冷量 kW（可选），给出后附质量流量与压缩机功率")
+    eta_isen: float = Field(0.80, gt=0, le=1, description="等熵效率（低压级/低温级）；指定排气温度时仅用于反算实际效率")
+    eta_isen_hp: float | None = Field(None, gt=0, le=1, description="高压级/高温级等熵效率；缺省同 eta_isen")
+    q_evap_kw: float | None = Field(None, gt=0, description="制冷量 kW（可选），给出后附各级质量流量与压缩机功率")
     overrides: dict[str, float] | None = Field(
         None,
-        description="状态点指定：t_suction_k / t_liquid_k / t_discharge_k（K），覆盖默认绑定",
+        description="状态点指定：t_suction_k / t_liquid_k / t_discharge_k（K），覆盖默认绑定；仅单级三类支持",
     )
     reference: str = "IIR"
+    t_middle_k: float | None = Field(
+        None, description="中间温度 K：双级为中间冷却器温度（缺省按 Pa=√(Pe·Pc)），复叠为低温级冷凝温度（缺省按 √(Te·Tc)）",
+    )
+    subcool_coil_k: float | None = Field(
+        None, description="中间不完全冷却：盘管出口过冷度 K（缺省 5），决定补气比",
+    )
+    approach_k: float | None = Field(
+        None, description="复叠式：冷凝蒸发器换热温差 K（缺省 5），高温级蒸发温度 = 中间温度 − 温差",
+    )
+    fluid_ht: str | None = Field(
+        None, description="复叠式高温级工质（缺省同低温级）",
+    )
 
 
 class LifecyclePolicyRequest(BaseModel):

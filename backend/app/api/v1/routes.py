@@ -152,13 +152,16 @@ def steam_state(req: schemas.SteamStateRequest) -> dict:
     return _with_meta(result)
 
 
-@router.post("/cycle/solve", summary="制冷循环求解（M8）：循环模板 + 状态点指定")
+@router.post("/cycle/solve", summary="制冷循环求解（M8）：单级 / 双级 / 复叠模板 + 状态点指定")
 def cycle_solve(req: schemas.CycleSolveRequest) -> dict:
     result = cycle.solve(
         req.fluid, req.cycle, req.t_evap_k, req.t_cond_k,
         superheat_k=req.superheat_k, subcool_k=req.subcool_k,
         eta_isen=req.eta_isen, q_evap_kw=req.q_evap_kw,
         overrides=req.overrides, reference=req.reference,
+        t_middle_k=req.t_middle_k, eta_isen_hp=req.eta_isen_hp,
+        subcool_coil_k=req.subcool_coil_k, approach_k=req.approach_k,
+        fluid_ht=req.fluid_ht,
     )
     return _with_meta(result)
 

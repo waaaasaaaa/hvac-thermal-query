@@ -739,7 +739,7 @@
     },
     "/api/v1/cycle/solve": {
       "post": {
-        "summary": "制冷循环求解（M8）：循环模板 + 状态点指定",
+        "summary": "制冷循环求解（M8）：单级 / 双级 / 复叠模板 + 状态点指定",
         "operationId": "cycle_solve_api_v1_cycle_solve_post",
         "requestBody": {
           "content": {
@@ -931,24 +931,27 @@
             "enum": [
               "basic",
               "superheat_subcool",
-              "regenerator"
+              "regenerator",
+              "two_stage_complete",
+              "two_stage_incomplete",
+              "cascade"
             ],
             "title": "Cycle"
           },
           "t_evap_k": {
             "type": "number",
             "title": "T Evap K",
-            "description": "蒸发温度 K（按露点取蒸发压力）"
+            "description": "蒸发温度 K（按露点取蒸发压力）；复叠式为低温级蒸发温度"
           },
           "t_cond_k": {
             "type": "number",
             "title": "T Cond K",
-            "description": "冷凝温度 K（按泡点取冷凝压力）"
+            "description": "冷凝温度 K（按泡点取冷凝压力）；复叠式为高温级冷凝温度"
           },
           "superheat_k": {
             "type": "number",
             "title": "Superheat K",
-            "description": "吸气过热度 K；basic 模板强制为 0",
+            "description": "吸气过热度 K；basic 模板强制为 0；双级/复叠不适用",
             "default": 5.0
           },
           "subcool_k": {
@@ -962,8 +965,22 @@
             "maximum": 1.0,
             "exclusiveMinimum": 0.0,
             "title": "Eta Isen",
-            "description": "压缩机等熵效率；指定排气温度时仅用于反算实际效率",
+            "description": "等熵效率（低压级/低温级）；指定排气温度时仅用于反算实际效率",
             "default": 0.8
+          },
+          "eta_isen_hp": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1.0,
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Eta Isen Hp",
+            "description": "高压级/高温级等熵效率；缺省同 eta_isen"
           },
           "q_evap_kw": {
             "anyOf": [
@@ -976,7 +993,7 @@
               }
             ],
             "title": "Q Evap Kw",
-            "description": "制冷量 kW（可选），给出后附质量流量与压缩机功率"
+            "description": "制冷量 kW（可选），给出后附各级质量流量与压缩机功率"
           },
           "overrides": {
             "anyOf": [
@@ -991,12 +1008,60 @@
               }
             ],
             "title": "Overrides",
-            "description": "状态点指定：t_suction_k / t_liquid_k / t_discharge_k（K），覆盖默认绑定"
+            "description": "状态点指定：t_suction_k / t_liquid_k / t_discharge_k（K），覆盖默认绑定；仅单级三类支持"
           },
           "reference": {
             "type": "string",
             "title": "Reference",
             "default": "IIR"
+          },
+          "t_middle_k": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "T Middle K",
+            "description": "中间温度 K：双级为中间冷却器温度（缺省按 Pa=√(Pe·Pc)），复叠为低温级冷凝温度（缺省按 √(Te·Tc)）"
+          },
+          "subcool_coil_k": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subcool Coil K",
+            "description": "中间不完全冷却：盘管出口过冷度 K（缺省 5），决定补气比"
+          },
+          "approach_k": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approach K",
+            "description": "复叠式：冷凝蒸发器换热温差 K（缺省 5），高温级蒸发温度 = 中间温度 − 温差"
+          },
+          "fluid_ht": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fluid Ht",
+            "description": "复叠式高温级工质（缺省同低温级）"
           }
         },
         "type": "object",

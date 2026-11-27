@@ -1201,10 +1201,21 @@ function initMoistAirPanel() {
 
 /* ---------------- 制冷循环 ---------------- */
 
-function drawLgph(container, res) {
-  const sat = res.lgph?.saturation || [];
-  if (!sat.length) return;
-  const pts = res.points;
+/* 各循环在 p-h 图上的回路（点标签顺序）与等焓节流段（虚线，按段终点标签标记） */
+const LOOP_DEFS = {
+  basic: { loop: ['1', '2', '3', '4'], dashed: ['4'] },
+  superheat_subcool: { loop: ['1', "1'", '2', '3', "3'", '4'], dashed: ['4'] },
+  regenerator: { loop: ['1', "1'", '2', '3', "3'", '4'], dashed: ['4'] },
+  two_stage_complete: { loop: ['1', "1'", '2', "2'", '3', "3'", '4', '5'], dashed: ["3'", '5'] },
+  two_stage_incomplete: { loop: ['1', "1'", '2', "2'", '3', "3'", '4'], dashed: ['4'] },
+};
+const CASCADE_LOOPS = {
+  "低温级": { loop: ['1', "1'", '2', '3'], dashed: ['3'] },
+  "高温级": { loop: ['4', "4'", '5', '6'], dashed: ['6'] },
+};
+
+function drawLgph(container, sat, pts, loop, dashedEnds) {
+  if (!sat || !sat.length || !pts.length) return;
   const W = 760, H = 430;
   const m = { l: 62, r: 24, t: 24, b: 42 };
   const canvas = document.createElement('canvas');
@@ -1282,21 +1293,16 @@ function drawLgph(container, res) {
   ctx.globalAlpha = 1;
 
   const map = Object.fromEntries(pts.map((p) => [p.label, p]));
-  const order = res.cycle === 'basic' ? ['1', '2', '3', '4'] : ['1', "1'", '2', '3', "3'", '4'];
-  for (let i = 0; i < order.length - 1; i++) {
-    const a = map[order[i]], b = map[order[i + 1]];
-    if (!a || !b) continue;
-    const dashed = b.label === '4';
+  const seg = (a, b, dashed) => {
+    if (!a || !b) return;
     ctx.setLineDash(dashed ? [5, 4] : []);
     path([[X(a.h_jkg / 1000), Y(a.p_pa / 1e6)], [X(b.h_jkg / 1000), Y(b.p_pa / 1e6)]], ink, 1.7);
     ctx.setLineDash([]);
+  };
+  for (let i = 0; i < loop.length - 1; i++) {
+    seg(map[loop[i]], map[loop[i + 1]], dashedEnds.includes(loop[i + 1]));
   }
-  const last = map[order[order.length - 1]], first = map[order[0]];
-  if (last && first && res.cycle !== 'basic') {
-    ctx.setLineDash([5, 4]);
-    path([[X(last.h_jkg / 1000), Y(last.p_pa / 1e6)], [X(first.h_jkg / 1000), Y(first.p_pa / 1e6)]], ink, 1.7);
-    ctx.setLineDash([]);
-  }
+  seg(map[loop[loop.length - 1]], map[loop[0]], dashedEnds.includes(loop[0]));
 
   ctx.textAlign = 'left';
   ctx.textBaseline = 'bottom';
@@ -1332,20 +1338,41 @@ function initCyclePanel() {
   fillUnits($('#cy-sh-unit'), 'temperature_difference');
   fillUnits($('#cy-sc-unit'), 'temperature_difference');
   fillUnits($('#cy-q-unit'), 'power');
+  fillUnits($('#cy-tm-unit'), 'temperature');
+  fillUnits($('#cy-coil-unit'), 'temperature_difference');
+  fillUnits($('#cy-approach-unit'), 'temperature_difference');
   for (const id of ['suction', 'liquid', 'discharge']) {
     fillUnits($(`#cy-ov-${id}-t-unit`), 'temperature');
   }
+  const htSelect = $('#cy-fluid-ht');
+  for (const f of META.fluids) {
+    const o = el('option', null, f.name);
+    o.value = f.fluid;
+    htSelect.append(o);
+  }
+  htSelect.value = fluidSelect.value;
   $('#cy-te').value = String(U.fromSI(278.15, 'temperature', $('#cy-te-unit').value));
   $('#cy-tc').value = String(U.fromSI(313.15, 'temperature', $('#cy-tc-unit').value));
   $('#cy-sh').value = '5';
   $('#cy-sc').value = '3';
   $('#cy-eta').value = '0.80';
+  $('#cy-eta-hp').value = '';
+  $('#cy-coil').value = '5';
+  $('#cy-approach').value = '5';
 
+  const BATCH2 = ['two_stage_complete', 'two_stage_incomplete', 'cascade'];
   const st = { cycle: 'basic' };
   function syncCycleVisibility() {
-    $('#cy-sh-wrap').hidden = st.cycle === 'basic';
+    const batch2 = BATCH2.includes(st.cycle);
+    $('#cy-sh-wrap').hidden = st.cycle !== 'superheat_subcool';
     $('#cy-sc-wrap').hidden = st.cycle !== 'superheat_subcool';
     $('#cy-eta-wrap').hidden = $('#cy-ov-discharge').value === 't';
+    $('#cy-tm-wrap').hidden = !batch2;
+    $('#cy-coil-wrap').hidden = st.cycle !== 'two_stage_incomplete';
+    $('#cy-approach-wrap').hidden = st.cycle !== 'cascade';
+    $('#cy-eta-hp-wrap').hidden = !batch2;
+    $('#cy-fluid-ht-wrap').hidden = st.cycle !== 'cascade';
+    $('#cy-ov-row').hidden = batch2;
   }
   $$('#cy-type .seg').forEach((b) => b.addEventListener('click', () => {
     st.cycle = b.dataset.cycle;
@@ -1386,12 +1413,15 @@ function initCyclePanel() {
     const te = numValue('#cy-te', '#cy-te-unit', 'temperature');
     const tc = numValue('#cy-tc', '#cy-tc-unit', 'temperature');
     if (te === null || tc === null) return;
-    const overrides = overridesPayload();
+    const batch2 = BATCH2.includes(st.cycle);
+    const overrides = batch2 ? {} : overridesPayload();
     if (overrides === null) return;
-    const eta = $('#cy-ov-discharge').value === 't' ? null : Number($('#cy-eta').value);
+    const eta = batch2 || $('#cy-ov-discharge').value !== 't' ? Number($('#cy-eta').value) : null;
+    const etaHpRaw = $('#cy-eta-hp').value.trim();
     const sh = numValue('#cy-sh', '#cy-sh-unit', 'temperature_difference');
     const sc = numValue('#cy-sc', '#cy-sc-unit', 'temperature_difference');
     const q = numValue('#cy-q', '#cy-q-unit', 'power');
+    const tmRaw = $('#cy-tm').value.trim();
     try {
       const res = await api.post('/cycle/solve', {
         fluid: fluidSelect.value,
@@ -1404,6 +1434,13 @@ function initCyclePanel() {
         q_evap_kw: q === null ? undefined : q / 1000,
         overrides: Object.keys(overrides).length ? overrides : undefined,
         reference: refSelect.value,
+        t_middle_k: tmRaw === '' ? undefined : U.toSI(Number(tmRaw), 'temperature', $('#cy-tm-unit').value),
+        eta_isen_hp: etaHpRaw === '' ? undefined : Number(etaHpRaw),
+        subcool_coil_k: st.cycle === 'two_stage_incomplete'
+          ? numValue('#cy-coil', '#cy-coil-unit', 'temperature_difference') ?? undefined : undefined,
+        approach_k: st.cycle === 'cascade'
+          ? numValue('#cy-approach', '#cy-approach-unit', 'temperature_difference') ?? undefined : undefined,
+        fluid_ht: st.cycle === 'cascade' ? htSelect.value : undefined,
       });
       clearError($('#cy-errors'));
       renderCycle(res);
@@ -1414,34 +1451,76 @@ function initCyclePanel() {
 
   function renderCycle(res) {
     const perf = res.performance;
+    const batch2 = BATCH2.includes(res.cycle);
     const items = [
       { label: '蒸发压力 Pe', v: perf.p_evap_pa, quantity: 'pressure', emphasis: true },
+      { label: batch2 ? '中间压力 Pm' : '冷凝压力 Pc', v: batch2 ? perf.p_middle_pa : perf.p_cond_pa, quantity: 'pressure', emphasis: true },
       { label: '冷凝压力 Pc', v: perf.p_cond_pa, quantity: 'pressure', emphasis: true },
-      { label: '压比 π', v: perf.pressure_ratio, unit: '-' },
+      batch2
+        ? { label: '压比（低压级 / 高压级）', text: `${fmtNumber(perf.pressure_ratio_low)} / ${fmtNumber(perf.pressure_ratio_high)}` }
+        : { label: '压比 π', v: perf.pressure_ratio, unit: '-' },
       { label: 'q₀ 蒸发段有效制冷量', v: perf.q0_evap_jkg, quantity: 'energy_specific', emphasis: true },
-      { label: '吸气过热段吸热量', v: perf.q_superheat_jkg, quantity: 'energy_specific' },
-      { label: "q₀′ 含过热合计", v: perf.q0_total_jkg, quantity: 'energy_specific' },
-      { label: '单位压缩功 w', v: perf.w_jkg, quantity: 'energy_specific', emphasis: true },
-      { label: '冷凝放热量 qₖ', v: perf.qk_jkg, quantity: 'energy_specific' },
+    ];
+    if (perf.q_superheat_jkg !== undefined) {
+      items.push(
+        { label: '吸气过热段吸热量', v: perf.q_superheat_jkg, quantity: 'energy_specific' },
+        { label: "q₀′ 含过热合计", v: perf.q0_total_jkg, quantity: 'energy_specific' },
+      );
+    }
+    items.push(
+      { label: batch2 ? '低压级单位压缩功' : '单位压缩功 w', v: perf.w_low_jkg, quantity: 'energy_specific', emphasis: true },
+      { label: batch2 ? '高压级单位压缩功' : '冷凝放热量 qₖ', v: batch2 ? perf.w_high_jkg : perf.qk_jkg, quantity: 'energy_specific' },
       { label: 'COP（理论）', v: perf.cop_theoretical, unit: '-', emphasis: true },
       { label: 'COP（实际，ηs 已计入）', v: perf.cop_actual, unit: '-', emphasis: true },
       { label: '单位容积制冷量 qv', v: perf.qv_jm3 / 1000, unit: 'kJ/m³' },
-      { label: '排气温度', v: perf.t_discharge_k, quantity: 'temperature' },
-      { label: '吸气过热度（实际）', v: perf.superheat_suction_k, quantity: 'temperature_difference' },
-      { label: '节流前过冷度（实际）', v: perf.subcool_liquid_k, quantity: 'temperature_difference' },
-      { label: '实际等熵效率', v: perf.eta_isen_actual, quantity: 'fraction' },
-    ];
-    if (perf.mass_flow_kgs !== undefined) {
+      batch2
+        ? { label: '排气温度（低压级 / 高压级）', text: `${U.show(perf.t_discharge_low_k, 'temperature').text} / ${U.show(perf.t_discharge_high_k, 'temperature').text}` }
+        : { label: '排气温度', v: perf.t_discharge_k, quantity: 'temperature' },
+    );
+    if (batch2) {
       items.push(
-        { label: '制冷剂质量流量', v: perf.mass_flow_kgs, quantity: 'mass_flow', emphasis: true },
-        { label: '压缩机功率', v: perf.power_compressor_kw * 1000, quantity: 'power', emphasis: true },
-        { label: '冷凝器负荷', v: perf.q_condenser_kw * 1000, quantity: 'power' },
-        { label: '吸气容积流量', v: perf.volume_flow_m3s, quantity: 'flow_volume' },
+        { label: perf.mass_ratio_note || '流量比', text: fmtNumber(perf.mass_ratio) },
+        { label: '总单位压缩功（折算至蒸发器每 kg）', v: perf.w_jkg, quantity: 'energy_specific' },
+        { label: '冷凝放热量 qₖ（折算）', v: perf.qk_jkg, quantity: 'energy_specific' },
+        { label: '实际等熵效率（低压 / 高压级）', text: `${fmtNumber(perf.eta_isen_actual_lp)} / ${fmtNumber(perf.eta_isen_actual_hp)}` },
+      );
+      if (perf.cop_low_stage !== undefined) {
+        items.push(
+          { label: '低温级 COP', v: perf.cop_low_stage, unit: '-' },
+          { label: '高温级 COP', v: perf.cop_high_stage, unit: '-' },
+        );
+      }
+      if (perf.t_ht_evap_k !== undefined) {
+        items.push(
+          { label: '高温级蒸发温度', v: perf.t_ht_evap_k, quantity: 'temperature' },
+          { label: '复叠换热温差', v: perf.approach_k, quantity: 'temperature_difference' },
+        );
+      }
+      if (res.cycle === 'two_stage_incomplete') {
+        items.push({ label: '节流前温度', v: perf.t_liquid_before_valve_k, quantity: 'temperature' });
+      } else {
+        items.push({ label: '节流前温度（中间冷却器液）', v: perf.t_liquid_before_valve_k, quantity: 'temperature' });
+      }
+    } else {
+      items.push(
+        { label: '吸气过热度（实际）', v: perf.superheat_suction_k, quantity: 'temperature_difference' },
+        { label: '节流前过冷度（实际）', v: perf.subcool_liquid_k, quantity: 'temperature_difference' },
+        { label: '实际等熵效率', v: perf.eta_isen_actual, quantity: 'fraction' },
+      );
+    }
+    if (perf.mass_flow_low_kgs !== undefined) {
+      items.push(
+        { label: batch2 ? '质量流量（低压级 / 低温级）' : '制冷剂质量流量', v: perf.mass_flow_low_kgs, quantity: 'mass_flow', emphasis: true },
+        { label: batch2 ? '质量流量（高压级 / 高温级）' : '压缩机功率', v: batch2 ? perf.mass_flow_high_kgs : perf.power_compressor_kw * 1000, quantity: batch2 ? 'mass_flow' : 'power', emphasis: true },
+        { label: batch2 ? '压缩机功率' : '冷凝器负荷', v: batch2 ? perf.power_compressor_kw * 1000 : perf.q_condenser_kw * 1000, quantity: 'power' },
+        { label: batch2 ? '冷凝器负荷' : '吸气容积流量', v: batch2 ? perf.q_condenser_kw * 1000 : perf.volume_flow_m3s, quantity: batch2 ? 'power' : 'flow_volume' },
       );
     }
 
+    const showStage = batch2;
     const rows = res.points.map((p) => [
       p.label,
+      ...(showStage ? [p.stage || ''] : []),
       p.name,
       U.show(p.t_k, 'temperature').text,
       U.show(p.p_pa, 'pressure').text,
@@ -1453,27 +1532,39 @@ function initCyclePanel() {
     ]);
 
     renderResult($('#cy-results'), {
-      mediumLabel: `${res.fluid_name} · ${res.cycle_label}`,
+      mediumLabel: `${res.fluid_name}${res.fluid_ht_name ? ` + ${res.fluid_ht_name}` : ''} · ${res.cycle_label}`,
       reference: res.reference,
       source: res.source,
       warnings: res.warnings || [],
       items,
       table: {
-        headers: ['点', '位置', `T（${U.symbol('temperature')}）`, `P（${U.symbol('pressure')}）`,
+        headers: ['点', ...(showStage ? ['级'] : []), '位置', `T（${U.symbol('temperature')}）`, `P（${U.symbol('pressure')}）`,
           `h（${U.symbol('energy_specific')}）`, `s（${U.symbol('entropy_specific')}）`,
           'v m³/kg', `ρ（${U.symbol('density')}）`, '相区 / 干度'],
         rows,
-        note: '推导口径：吴业正《制冷原理及设备》理论循环；h、s 随所选基准整体平移。',
+        note: '推导口径：吴业正《制冷原理及设备》；h、s 随所选基准整体平移。',
       },
     });
 
     const holder = $('#cy-results');
-    const cap = el('p', 'hint', 'lgP-h 简图：饱和包络线 + 循环框线（虚线为等焓节流），无等温/等熵线网格。');
-    holder.append(cap);
-    drawLgph(holder, res);
+    const CAP = 'p-h 简图（纵轴 lgP）：饱和包络线 + 循环框线，虚线为等焓节流，无等温/等熵线网格。';
+    if (res.lgph && res.lgph.saturation && res.lgph.saturation.length) {
+      const def = LOOP_DEFS[res.cycle] || LOOP_DEFS.basic;
+      holder.append(el('p', 'hint', CAP));
+      drawLgph(holder, res.lgph.saturation, res.points, def.loop, def.dashed);
+    } else if (res.lgph_stages && res.lgph_stages.length) {
+      for (const st of res.lgph_stages) {
+        const stagePts = res.points.filter((p) => p.stage === st.stage);
+        const def = CASCADE_LOOPS[st.stage] || CASCADE_LOOPS['低温级'];
+        holder.append(el('p', 'hint', `${st.stage} p-h 简图（工质 ${st.fluid_name}）：${CAP}`));
+        drawLgph(holder, st.saturation, stagePts, def.loop, def.dashed);
+      }
+    } else {
+      holder.append(el('p', 'hint', '当前循环暂不提供 p-h 简图，数值见上表。'));
+    }
 
     setExport($('#cy-export'), {
-      title: `${res.fluid_name} ${res.cycle_label}`,
+      title: `${res.fluid_name}${res.fluid_ht_name ? ` + ${res.fluid_ht_name}` : ''} ${res.cycle_label}`,
       rows: [
         ...baseRows(items),
         ...res.points.map((p) => [`点 ${p.label} ${p.name}`,

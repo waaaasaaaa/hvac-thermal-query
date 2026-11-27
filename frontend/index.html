@@ -373,6 +373,9 @@
             <button class="seg active" data-cycle="basic" type="button">基本理论循环</button>
             <button class="seg" data-cycle="superheat_subcool" type="button">过冷 / 过热</button>
             <button class="seg" data-cycle="regenerator" type="button">回热循环</button>
+            <button class="seg" data-cycle="two_stage_complete" type="button">双级·完全冷却</button>
+            <button class="seg" data-cycle="two_stage_incomplete" type="button">双级·不完全冷却</button>
+            <button class="seg" data-cycle="cascade" type="button">复叠式</button>
           </div>
           <label class="inline-field"><span>工质</span><select id="cy-fluid"></select></label>
           <label class="inline-field"><span>焓基准</span><select id="cy-reference"></select></label>
@@ -385,9 +388,14 @@
           <label class="field" id="cy-sc-wrap"><span>液体过冷度 Δt_sc</span><span class="input-unit"><input id="cy-sc" type="number" step="any"><select id="cy-sc-unit"></select></span></label>
           <label class="field" id="cy-eta-wrap"><span>等熵效率 ηs</span><input id="cy-eta" type="number" step="0.01" min="0.1" max="1"></label>
           <label class="field"><span>制冷量 Q₀（可选）</span><span class="input-unit"><input id="cy-q" type="number" step="any" placeholder="留空不输出流量"><select id="cy-q-unit"></select></span></label>
+          <label class="field" id="cy-tm-wrap" hidden><span>中间温度 t_m（可选）</span><span class="input-unit"><input id="cy-tm" type="number" step="any" placeholder="留空按经验式"><select id="cy-tm-unit"></select></span></label>
+          <label class="field" id="cy-coil-wrap" hidden><span>盘管出口过冷度</span><span class="input-unit"><input id="cy-coil" type="number" step="any"><select id="cy-coil-unit"></select></span></label>
+          <label class="field" id="cy-approach-wrap" hidden><span>复叠换热温差</span><span class="input-unit"><input id="cy-approach" type="number" step="any"><select id="cy-approach-unit"></select></span></label>
+          <label class="field" id="cy-eta-hp-wrap" hidden><span>高压级 ηs</span><input id="cy-eta-hp" type="number" step="0.01" min="0.1" max="1"></label>
+          <label class="field" id="cy-fluid-ht-wrap" hidden><span>高温级工质</span><select id="cy-fluid-ht"></select></label>
         </div>
 
-        <div class="toolbar">
+        <div class="toolbar" id="cy-ov-row">
           <span class="toolbar-label">状态点指定</span>
           <label class="inline-field"><span>吸气状态</span>
             <select id="cy-ov-suction"><option value="">默认（饱和 + 过热度）</option><option value="t">指定温度</option></select>
