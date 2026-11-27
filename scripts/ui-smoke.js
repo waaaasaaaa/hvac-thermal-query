@@ -174,6 +174,72 @@ fs.mkdirSync(OUT, { recursive: true });
   log('steam table rows', await page.locator('#stab-results tbody tr').count());
   await page.screenshot({ path: path.join(OUT, '14-steam.png'), fullPage: true });
 
+  // 局部阻力：突扩锚点（Q=3600 m3/h=1 m3/s，d1=400、d2=566 mm → ζ≈0.25，Z≈9.53 Pa）
+  await page.click('.nav-item[data-panel="localres"]');
+  await page.waitForTimeout(300);
+  log('lr sigma hidden', await page.locator('#lr-sigma-wrap').isHidden());
+  log('lr k hidden', await page.locator('#lr-k-wrap').isHidden());
+  await page.fill('#lr-q', '3600');
+  await page.fill('#lr-s1-d', '400');
+  await page.fill('#lr-s2-d', '566');
+  await page.waitForTimeout(800);
+  log('lr Z', (await page.locator('#lr-results .card').first().innerText()).replace(/\s+/g, ' '));
+  log('lr zeta card', (await page.locator('#lr-results .card').nth(1).innerText()).replace(/\s+/g, ' '));
+  log('lr cards', await page.locator('#lr-results .card').count());
+  log('lr source', (await page.locator('#lr-results .lr-source').innerText()).replace(/\s+/g, ' '));
+  await page.click('#lr-actions button');
+  await page.waitForTimeout(200);
+  log('lr list rows', await page.locator('#lr-list-tbody tr').count());
+
+  // 突缩：先清 d2 再换方向（必填不齐时前端不发请求，避免方向不符 422），σ 显现且默认 0.62（可改）
+  await page.fill('#lr-s2-d', '');
+  await page.fill('#lr-s1-d', '566');
+  await page.click('#lr-fitting .seg[data-fitting="sudden_contraction"]');
+  await page.waitForTimeout(300);
+  log('lr sigma visible', await page.locator('#lr-sigma-wrap').isVisible());
+  log('lr sigma default', await page.locator('#lr-sigma').inputValue());
+  await page.fill('#lr-s2-d', '400');
+  await page.waitForTimeout(800);
+  log('lr sc Z', (await page.locator('#lr-results .card').first().innerText()).replace(/\s+/g, ' '));
+
+  // 渐扩：K 必填——未填不出结果，填 0.8 后 Z = 0.8 × 突扩
+  await page.fill('#lr-s2-d', '');
+  await page.fill('#lr-s1-d', '400');
+  await page.click('#lr-fitting .seg[data-fitting="gradual_expansion"]');
+  await page.waitForTimeout(300);
+  log('lr k visible', await page.locator('#lr-k-wrap').isVisible());
+  log('lr cards before K', await page.locator('#lr-results .card').count());
+  await page.fill('#lr-s2-d', '566');
+  await page.fill('#lr-k', '0.8');
+  await page.waitForTimeout(800);
+  log('lr grad Z', (await page.locator('#lr-results .card').first().innerText()).replace(/\s+/g, ' '));
+
+  // 自定义构件：ζ=1.5 + 出处 + 基准断面2
+  await page.click('#lr-fitting .seg[data-fitting="custom"]');
+  await page.waitForTimeout(300);
+  log('lr zeta visible', await page.locator('#lr-zeta-wrap').isVisible());
+  log('lr ref visible', await page.locator('#lr-ref-wrap').isVisible());
+  await page.fill('#lr-zeta', '1.5');
+  await page.fill('#lr-source', '手册附录B 表B-2');
+  await page.selectOption('#lr-ref', 'section2');
+  await page.waitForTimeout(800);
+  log('lr custom Z', (await page.locator('#lr-results .card').first().innerText()).replace(/\s+/g, ' '));
+  log('lr custom ref', (await page.locator('#lr-results .card').last().innerText()).replace(/\s+/g, ' '));
+  await page.screenshot({ path: path.join(OUT, '18-localres.png'), fullPage: true });
+
+  // 清单加行与合计（仅累加 ΔP）
+  await page.click('#lr-actions button');
+  await page.waitForTimeout(200);
+  log('lr list rows', await page.locator('#lr-list-tbody tr').count());
+  log('lr list total', (await page.locator('#lr-list-total').innerText()).replace(/\s+/g, ' '));
+  await page.screenshot({ path: path.join(OUT, '18b-localres-list.png'), fullPage: true });
+
+  // 删行：删除第一行（突扩），合计应只剩自定义行
+  await page.click('#lr-list-tbody tr:first-child button');
+  await page.waitForTimeout(200);
+  log('lr list rows after del', await page.locator('#lr-list-tbody tr').count());
+  log('lr list total after del', (await page.locator('#lr-list-total').innerText()).replace(/\s+/g, ' '));
+
   log('console errors', errors.length);
   for (const e of errors) console.log('  ', e);
   await browser.close();

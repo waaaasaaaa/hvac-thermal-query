@@ -7,7 +7,7 @@ import asyncio
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import StreamingResponse
 
-from ...core import coolprop_rt, cycle, duct, metadata, moist_air, refrigerant, state, steam, water_pipe
+from ...core import coolprop_rt, cycle, duct, local_loss, metadata, moist_air, refrigerant, state, steam, water_pipe
 from ...lifecycle import STREAM_PING_S, get_lifecycle
 from . import schemas
 
@@ -129,6 +129,19 @@ def water_properties(req: schemas.WaterPropertiesRequest) -> dict:
 @router.get("/water/properties", summary="水物性查询（GET 便捷入口）")
 def water_properties_get(t_c: float = Query(..., description="℃"), p_pa: float = 101325.0) -> dict:
     return _with_meta(water_pipe.water_properties(t_c, p_pa))
+
+
+@router.post("/localresistance/solve", summary="局部阻力计算（公式推导，无查表数据）")
+def local_resistance_solve(req: schemas.LocalResistanceRequest) -> dict:
+    return _with_meta(local_loss.solve(
+        req.fitting, req.medium,
+        q_m3s=req.q_m3s, v_mps=req.v_mps,
+        shape1=req.shape1, d1_m=req.d1_m, a1_m=req.a1_m, b1_m=req.b1_m,
+        shape2=req.shape2, d2_m=req.d2_m, a2_m=req.a2_m, b2_m=req.b2_m,
+        sigma=req.sigma, k=req.k, zeta=req.zeta,
+        ref_section=req.ref_section, source_note=req.source_note,
+        rho_kgm3=req.rho_kgm3, t_c=req.t_k - 273.15, p_pa=req.p_pa,
+    ))
 
 
 @router.post("/steam/saturation", summary="饱和水蒸气表（FR-601，P1）")

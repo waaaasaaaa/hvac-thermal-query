@@ -52,6 +52,10 @@
         <svg class="nav-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3S6 9.3 6 14a6 6 0 0 0 12 0c0-4.7-6-11-6-11Z" stroke="currentColor" stroke-width="1.7"/><path d="M9 15a3 3 0 0 0 3 3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
         <span>水系统</span>
       </button>
+      <button class="nav-item" data-panel="localres" type="button">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M3 8.5h9l9-3.5M3 15.5h9l9 3.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+        <span>局部阻力</span>
+      </button>
       <button class="nav-item" data-panel="refrig" type="button">
         <svg class="nav-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="m9 4 3 2 3-2M9 20l3-2 3 2M3.5 10l3.5-1-.5-3.5M20.5 14l-3.5 1 .5 3.5M6.5 17.5 7 14l-3.5-1M17.5 6.5 17 10l3.5 1" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
         <span>制冷剂</span>
@@ -237,6 +241,73 @@
           <div class="errors" id="wp-errors" aria-live="polite"></div>
           <div class="results" id="wp-results"></div>
           <div class="export-bar" id="wp-export"></div>
+        </div>
+      </section>
+
+      <!-- 局部阻力 -->
+      <section class="panel" id="panel-localres">
+        <div class="panel-head">
+          <span class="eyebrow">暖通工程计算</span>
+          <h2>局部阻力</h2>
+          <p class="hint">管件局部阻力 Z = ζ·ρ·v²/2（v 为动压基准断面风速，A₁·v₁ = A₂·v₂ = Q）。公式构件为公式推导、无查表数据；σ/K/ζ 为用户输入，自定义构件标注"用户数据，未核对"。</p>
+        </div>
+        <div class="toolbar">
+          <div class="segmented" id="lr-fitting">
+            <button class="seg active" data-fitting="sudden_expansion" type="button">突然扩大</button>
+            <button class="seg" data-fitting="sudden_contraction" type="button">突然缩小</button>
+            <button class="seg" data-fitting="gradual_expansion" type="button">渐扩管</button>
+            <button class="seg" data-fitting="gradual_contraction" type="button">渐缩管</button>
+            <button class="seg" data-fitting="custom" type="button">自定义构件</button>
+          </div>
+          <label class="inline-field"><span>介质</span>
+            <select id="lr-medium"><option value="air">空气</option><option value="water">水</option></select>
+          </label>
+          <label class="inline-field"><span>输入方式</span>
+            <select id="lr-input-mode"><option value="q">流量 Q</option><option value="v">基准断面风速 v</option></select>
+          </label>
+        </div>
+
+        <div class="fields">
+          <label class="field"><span>断面1 形状</span><select id="lr-s1-shape"><option value="round">圆形</option><option value="rect">矩形</option></select></label>
+          <label class="field" id="lr-s1-d-wrap"><span>断面1 管径 d₁</span><span class="input-unit"><input id="lr-s1-d" type="number" step="any" placeholder="如 400"><select id="lr-s1-d-unit"></select></span></label>
+          <label class="field" id="lr-s1-a-wrap" hidden><span>断面1 边长 a₁</span><span class="input-unit"><input id="lr-s1-a" type="number" step="any"><select id="lr-s1-a-unit"></select></span></label>
+          <label class="field" id="lr-s1-b-wrap" hidden><span>断面1 边长 b₁</span><span class="input-unit"><input id="lr-s1-b" type="number" step="any"><select id="lr-s1-b-unit"></select></span></label>
+          <label class="field"><span>断面2 形状</span><select id="lr-s2-shape"><option value="round">圆形</option><option value="rect">矩形</option></select></label>
+          <label class="field" id="lr-s2-d-wrap"><span>断面2 管径 d₂</span><span class="input-unit"><input id="lr-s2-d" type="number" step="any" placeholder="如 566"><select id="lr-s2-d-unit"></select></span></label>
+          <label class="field" id="lr-s2-a-wrap" hidden><span>断面2 边长 a₂</span><span class="input-unit"><input id="lr-s2-a" type="number" step="any"><select id="lr-s2-a-unit"></select></span></label>
+          <label class="field" id="lr-s2-b-wrap" hidden><span>断面2 边长 b₂</span><span class="input-unit"><input id="lr-s2-b" type="number" step="any"><select id="lr-s2-b-unit"></select></span></label>
+          <label class="field" id="lr-q-wrap"><span>流量 Q</span><span class="input-unit"><input id="lr-q" type="number" step="any" placeholder="例如 3600"><select id="lr-q-unit"></select></span></label>
+          <label class="field" id="lr-v-wrap" hidden><span>基准断面风速 v</span><span class="input-unit"><input id="lr-v" type="number" step="any" placeholder="例如 8"><select id="lr-v-unit"></select></span></label>
+          <label class="field" id="lr-sigma-wrap" hidden><span>缩脉收缩系数 σ（经验常数）</span><input id="lr-sigma" type="number" step="any" value="0.62"></label>
+          <label class="field" id="lr-k-wrap" hidden><span>系数 K（必填）</span><input id="lr-k" type="number" step="any" placeholder="按手册取值"></label>
+          <label class="field" id="lr-zeta-wrap" hidden><span>局部阻力系数 ζ（必填，≥0）</span><input id="lr-zeta" type="number" step="any" placeholder="如 1.5"></label>
+          <label class="field" id="lr-source-wrap" hidden><span>出处备注（必填）</span><input id="lr-source" type="text" placeholder="如 手册附录B 表B-2"></label>
+          <label class="field" id="lr-ref-wrap" hidden><span>动压基准断面</span><select id="lr-ref"><option value="section1">断面1</option><option value="section2">断面2</option></select></label>
+          <label class="field"><span>介质温度（可选）</span><span class="input-unit"><input id="lr-t" type="number" step="any"><select id="lr-t-unit"></select></span></label>
+          <label class="field"><span>大气压（可选）</span><span class="input-unit"><input id="lr-p" type="number" step="any"><select id="lr-p-unit"></select></span></label>
+        </div>
+
+        <div class="errors" id="lr-errors" aria-live="polite"></div>
+        <div class="results" id="lr-results"></div>
+        <div class="export-bar" id="lr-export"></div>
+        <div class="export-bar" id="lr-actions"></div>
+
+        <div class="lr-list" id="lr-list-section" hidden>
+          <div class="results-heading">
+            <div class="results-title">阻力清单</div>
+            <span class="results-status">SESSION · 本次会话累计</span>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>构件</th><th>ζ</th><th>动压基准</th><th>ΔP</th><th aria-label="操作"></th></tr></thead>
+              <tbody id="lr-list-tbody"></tbody>
+            </table>
+          </div>
+          <div class="lr-total">
+            <span class="lr-total-label">合计 ΣΔP</span>
+            <span class="lr-total-sum" id="lr-list-total">0 Pa</span>
+            <span class="lr-total-note">清单仅累加 ΔP；动压基准断面不同的行，其 ζ 不可直接相加。</span>
+          </div>
         </div>
       </section>
 

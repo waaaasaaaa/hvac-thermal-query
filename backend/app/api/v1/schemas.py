@@ -121,6 +121,33 @@ class WaterPropertiesRequest(BaseModel):
     p_pa: float = 101325.0
 
 
+class LocalResistanceRequest(BaseModel):
+    fitting: Literal[
+        "sudden_expansion", "sudden_contraction", "gradual_expansion", "gradual_contraction", "custom"
+    ]
+    medium: Literal["air", "water"] = "air"
+    q_m3s: float | None = Field(None, description="体积流量 m3/s；与 v_mps 给定恰好一个")
+    v_mps: float | None = Field(None, description="动压基准断面风速 m/s；给出后反推 Q")
+    shape1: Literal["round", "rect"] = "round"
+    d1_m: float | None = None
+    a1_m: float | None = None
+    b1_m: float | None = None
+    shape2: Literal["round", "rect"] = "round"
+    d2_m: float | None = None
+    a2_m: float | None = None
+    b2_m: float | None = None
+    sigma: float | None = Field(None, description="突然缩小缩脉收缩系数，(0, 1]，缺省 0.62（锐缘经验常数）")
+    k: float | None = Field(None, description="渐扩/渐缩管系数 K，必填、无默认值，按手册按扩张角取值")
+    zeta: float | None = Field(None, description="custom 直接给定的局部阻力系数，必填")
+    ref_section: Literal["section1", "section2"] = Field(
+        "section1", description="custom 动压基准断面；内置构件按公式自动确定",
+    )
+    source_note: str | None = Field(None, description="custom 出处备注，必填")
+    rho_kgm3: float | None = Field(None, description="直接指定密度 kg/m3；缺省按 medium 物性计算")
+    t_k: float = 293.15
+    p_pa: float = 101325.0
+
+
 class SteamSaturationRequest(BaseModel):
     by: Literal["temperature", "pressure"]
     value: float = Field(..., description="by=temperature 时为 K；by=pressure 时为 Pa")

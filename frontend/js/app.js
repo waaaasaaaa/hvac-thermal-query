@@ -803,6 +803,228 @@ function initWaterPanel() {
   registerPanel('water', { refresh });
 }
 
+/* ---------------- 局部阻力 ---------------- */
+
+function initLocalResPanel() {
+  const section = $('#panel-localres');
+  const errors = $('#lr-errors');
+  const results = $('#lr-results');
+  const exportBar = $('#lr-export');
+  const actionsBar = $('#lr-actions');
+  const listSection = $('#lr-list-section');
+  const listBody = $('#lr-list-tbody');
+  const listTotal = $('#lr-list-total');
+
+  fillUnits($('#lr-q-unit'), 'flow_volume');
+  fillUnits($('#lr-v-unit'), 'velocity');
+  fillUnits($('#lr-s1-d-unit'), 'length');
+  fillUnits($('#lr-s1-a-unit'), 'length');
+  fillUnits($('#lr-s1-b-unit'), 'length');
+  fillUnits($('#lr-s2-d-unit'), 'length');
+  fillUnits($('#lr-s2-a-unit'), 'length');
+  fillUnits($('#lr-s2-b-unit'), 'length');
+  fillUnits($('#lr-t-unit'), 'temperature');
+  fillUnits($('#lr-p-unit'), 'pressure');
+  $('#lr-t').value = '20';
+  $('#lr-p').value = String(U.fromSI(META.defaults.p_atm_pa, 'pressure', $('#lr-p-unit').value));
+
+  const list = []; // 清单仅存会话内，不持久化
+  let last = null;
+
+  $$('#lr-fitting .seg').forEach((b) => b.addEventListener('click', () => {
+    $$('#lr-fitting .seg').forEach((x) => x.classList.toggle('active', x === b));
+    syncFitting(b.dataset.fitting);
+    refresh();
+  }));
+
+  // 系数字段按构件类型显隐：σ（突缩，默认 0.62 可改）、K（渐扩/渐缩，必填无默认）、ζ+出处+基准断面（自定义）
+  function syncFitting(fitting) {
+    $('#lr-sigma-wrap').hidden = fitting !== 'sudden_contraction';
+    $('#lr-k-wrap').hidden = fitting !== 'gradual_expansion' && fitting !== 'gradual_contraction';
+    const custom = fitting === 'custom';
+    $('#lr-zeta-wrap').hidden = !custom;
+    $('#lr-source-wrap').hidden = !custom;
+    $('#lr-ref-wrap').hidden = !custom;
+  }
+  syncFitting('sudden_expansion');
+
+  for (const s of ['s1', 's2']) {
+    $(`#lr-${s}-shape`).addEventListener('change', () => {
+      const rect = $(`#lr-${s}-shape`).value === 'rect';
+      $(`#lr-${s}-d-wrap`).hidden = rect;
+      $(`#lr-${s}-a-wrap`).hidden = !rect;
+      $(`#lr-${s}-b-wrap`).hidden = !rect;
+    });
+  }
+
+  $('#lr-input-mode').addEventListener('change', () => {
+    const byQ = $('#lr-input-mode').value === 'q';
+    $('#lr-q-wrap').hidden = !byQ;
+    $('#lr-v-wrap').hidden = byQ;
+  });
+
+  function numValue(id, unitId, quantity) {
+    const input = $(id);
+    if (!input || input.value.trim() === '') return null;
+    const val = Number(input.value);
+    if (!Number.isFinite(val)) return null;
+    return U.toSI(val, quantity, $(unitId).value);
+  }
+
+  function plainValue(id) {
+    const raw = $(id).value.trim();
+    if (raw === '') return null;
+    const n = Number(raw);
+    return Number.isFinite(n) ? n : null;
+  }
+
+  // 必填项不齐时不请求，并清掉旧结果，避免清单加到过期数据
+  function clearOut() {
+    results.innerHTML = '';
+    clearError(errors);
+    last = null;
+  }
+
+  function sourceText(res) {
+    return res.fitting === 'custom' ? (res.zeta_source || '用户数据，未核对') : res.source;
+  }
+
+  async function refresh() {
+    const fitting = $('#lr-fitting .seg.active')?.dataset.fitting || 'sudden_expansion';
+    const shape1 = $('#lr-s1-shape').value;
+    const shape2 = $('#lr-s2-shape').value;
+    const d1 = numValue('#lr-s1-d', '#lr-s1-d-unit', 'length');
+    const a1 = numValue('#lr-s1-a', '#lr-s1-a-unit', 'length');
+    const b1 = numValue('#lr-s1-b', '#lr-s1-b-unit', 'length');
+    const d2 = numValue('#lr-s2-d', '#lr-s2-d-unit', 'length');
+    const a2 = numValue('#lr-s2-a', '#lr-s2-a-unit', 'length');
+    const b2 = numValue('#lr-s2-b', '#lr-s2-b-unit', 'length');
+    const byQ = $('#lr-input-mode').value === 'q';
+    const q = byQ ? numValue('#lr-q', '#lr-q-unit', 'flow_volume') : null;
+    const v = byQ ? null : numValue('#lr-v', '#lr-v-unit', 'velocity');
+    const t = numValue('#lr-t', '#lr-t-unit', 'temperature');
+    const p = numValue('#lr-p', '#lr-p-unit', 'pressure');
+
+    const dims1 = shape1 === 'rect' ? [a1, b1] : [d1];
+    const dims2 = shape2 === 'rect' ? [a2, b2] : [d2];
+    if (dims1.some((x) => x === null) || dims2.some((x) => x === null)) return clearOut();
+    if ((q === null) === (v === null)) return clearOut(); // 恰好一个，与后端口径一致
+    const gradual = fitting === 'gradual_expansion' || fitting === 'gradual_contraction';
+    const sigma = fitting === 'sudden_contraction' ? plainValue('#lr-sigma') : undefined;
+    const k = gradual ? plainValue('#lr-k') : undefined;
+    const zeta = fitting === 'custom' ? plainValue('#lr-zeta') : undefined;
+    const sourceNote = fitting === 'custom' ? $('#lr-source').value.trim() : '';
+    if (gradual && k === null) return clearOut();
+    if (fitting === 'custom' && (zeta === null || sourceNote === '')) return clearOut();
+
+    try {
+      const res = await api.post('/localresistance/solve', {
+        fitting,
+        medium: $('#lr-medium').value,
+        q_m3s: q ?? undefined,
+        v_mps: v ?? undefined,
+        shape1, d1_m: d1 ?? undefined, a1_m: a1 ?? undefined, b1_m: b1 ?? undefined,
+        shape2, d2_m: d2 ?? undefined, a2_m: a2 ?? undefined, b2_m: b2 ?? undefined,
+        sigma: sigma ?? undefined,
+        k: k ?? undefined,
+        zeta: zeta ?? undefined,
+        ref_section: fitting === 'custom' ? $('#lr-ref').value : undefined,
+        source_note: fitting === 'custom' ? sourceNote : undefined,
+        t_k: t === null ? undefined : t,
+        p_pa: p === null ? undefined : p,
+      });
+      clearError(errors);
+      last = res;
+      renderLocal(res);
+    } catch (err) {
+      last = null;
+      showError(errors, err);
+    }
+  }
+
+  function renderLocal(res) {
+    const items = [
+      { label: '局部阻力 Z', v: res.loss_pa, unit: 'Pa', emphasis: true },
+      { label: '阻力系数 ζ', v: res.zeta, unit: '-', emphasis: true },
+      { label: '动压 ρv²/2', v: res.dynamic_pressure_pa, unit: 'Pa' },
+      { label: '基准断面风速', v: res.v_ref_mps, quantity: 'velocity' },
+      { label: '断面1 风速 v₁', v: res.section1.v_mps, quantity: 'velocity' },
+      { label: '断面2 风速 v₂', v: res.section2.v_mps, quantity: 'velocity' },
+      { label: '流量 Q', v: res.q_m3s, quantity: 'flow_volume' },
+      { label: '密度 ρ', v: res.fluid.rho_kgm3, quantity: 'density' },
+      { label: '动压基准断面', text: res.ref_description },
+    ];
+    renderResult(results, {
+      mediumLabel: res.medium === 'water' ? '水' : '空气',
+      phase: res.fitting_label,
+      source: sourceText(res),
+      warnings: res.warnings || [],
+      items,
+    });
+    results.append(el('div', 'lr-formula', res.formula));
+    results.append(el('div', 'lr-source', `来源：${sourceText(res)} · ζ 来源：${res.zeta_source}`));
+    const memos = [];
+    if (res.sigma_note) memos.push(res.sigma_note);
+    if (res.k_note) memos.push(res.k_note);
+    if (res.source_note) memos.push(`出处备注：${res.source_note}`);
+    for (const m of memos) results.append(el('div', 'lr-memo', m));
+    setExport(exportBar, {
+      title: `局部阻力（${res.fitting_label}）`,
+      rows: [...baseRows(items), ['公式', res.formula, ''], ['来源', sourceText(res), '']],
+    });
+  }
+
+  const addBtn = el('button', 'btn', '加入清单');
+  addBtn.type = 'button';
+  addBtn.title = '把当前计算结果累加到底部清单（仅累加 ΔP）';
+  addBtn.addEventListener('click', () => {
+    if (!last) {
+      toast('请先完成一次计算再加入清单');
+      return;
+    }
+    list.push({
+      label: last.fitting_label,
+      zeta: last.zeta,
+      ref: last.ref_description,
+      loss_pa: last.loss_pa,
+    });
+    renderList();
+    toast('已加入清单');
+  });
+  actionsBar.append(addBtn);
+
+  function renderList() {
+    listBody.innerHTML = '';
+    listSection.hidden = list.length === 0;
+    let sum = 0;
+    list.forEach((row, i) => {
+      sum += row.loss_pa;
+      const tr = el('tr');
+      tr.append(el('td', null, `${i + 1}．${row.label}`));
+      tr.append(el('td', null, fmtNumber(row.zeta)));
+      tr.append(el('td', null, row.ref));
+      tr.append(el('td', null, `${fmtNumber(row.loss_pa)} Pa`));
+      const td = el('td');
+      const del = el('button', 'btn small lr-del', '删除');
+      del.type = 'button';
+      del.addEventListener('click', () => {
+        list.splice(i, 1);
+        renderList();
+      });
+      td.append(del);
+      tr.append(td);
+      listBody.append(tr);
+    });
+    listTotal.textContent = `${fmtNumber(sum)} Pa`;
+  }
+
+  section.addEventListener('input', debounce(refresh, 250));
+  section.addEventListener('change', (e) => { if (e.target.matches('select')) refresh(); });
+  section.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches('input')) refresh(); });
+
+  registerPanel('localres', { refresh });
+}
+
 /* ---------------- 制冷剂 ---------------- */
 
 function initRefrigPanel() {
@@ -1890,6 +2112,7 @@ async function boot() {
     initStatePanel().syncMedium();
     initDuctPanel();
     initWaterPanel();
+    initLocalResPanel();
     initRefrigPanel();
     initCyclePanel();
     initMoistAirPanel();

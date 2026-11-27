@@ -283,3 +283,14 @@ body.site-mode .field input, body.site-mode .field select { height: 46px; }
 
 /* lgP-h 简图 */
 .lgph { width: 100%; max-width: 760px; margin-top: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
+
+/* 局部阻力：公式/来源标注与清单合计 */
+.lr-formula { margin-top: 11px; padding: 10px 12px; color: #376e69; background: #f0f6f5; border: 1px solid #d4e3e0; border-radius: 4px; font-family: var(--mono); font-size: 14px; overflow-wrap: anywhere; }
+.lr-source { margin-top: 8px; color: #79653e; font-size: 14px; }
+.lr-memo { margin-top: 5px; color: var(--muted); font-size: 13px; }
+.lr-list { margin-top: 26px; }
+.lr-total { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-top: 12px; }
+.lr-total-label { color: var(--ink-soft); font-size: 13px; font-weight: 650; }
+.lr-total-sum { color: #214c48; font-family: var(--mono); font-size: 21px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.lr-total-note { color: var(--muted); font-size: var(--fs-small); }
+.lr-list td .lr-del { min-height: 25px; padding: 2px 9px; }
