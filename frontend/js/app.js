@@ -1199,6 +1199,446 @@ function initMoistAirPanel() {
   registerPanel('moistair', { refresh });
 }
 
+/* ---------------- 制冷循环 ---------------- */
+
+function drawLgph(container, res) {
+  const sat = res.lgph?.saturation || [];
+  if (!sat.length) return;
+  const pts = res.points;
+  const W = 760, H = 430;
+  const m = { l: 62, r: 24, t: 24, b: 42 };
+  const canvas = document.createElement('canvas');
+  canvas.className = 'lgph';
+  canvas.width = W;
+  canvas.height = H;
+  container.append(canvas);
+  const ctx = canvas.getContext('2d');
+  const css = getComputedStyle(document.documentElement);
+  const c = (name, fb) => css.getPropertyValue(name).trim() || fb;
+  const ink = c('--ink', '#242b32');
+  const muted = c('--muted', '#89949d');
+  const line = c('--line-strong', '#bdc7cd');
+  const brand = c('--brand', '#288f87');
+  const accent = c('--accent', '#a66a1c');
+
+  const hs = [];
+  for (const s of sat) hs.push(s.h_f_jkg / 1000, s.h_g_jkg / 1000);
+  for (const p of pts) hs.push(p.h_jkg / 1000);
+  const ps = sat.map((s) => s.p_pa / 1e6);
+  for (const p of pts) ps.push(p.p_pa / 1e6);
+  let hMin = Math.min(...hs), hMax = Math.max(...hs);
+  let pMax = Math.max(...ps), pMin = Math.min(...ps);
+  hMin -= (hMax - hMin) * 0.06;
+  hMax += (hMax - hMin) * 0.06 + (hMax - hMin) * 0.06;
+  const lMin = Math.log10(pMin) - 0.06;
+  const lMax = Math.log10(pMax) + 0.06;
+  const X = (h) => m.l + (h - hMin) / (hMax - hMin) * (W - m.l - m.r);
+  const Y = (p) => m.t + (lMax - Math.log10(p)) / (lMax - lMin) * (H - m.t - m.b);
+
+  ctx.fillStyle = c('--panel', '#ffffff');
+  ctx.fillRect(0, 0, W, H);
+  ctx.font = '11px ' + c('--mono', 'Consolas');
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'middle';
+  for (let e = Math.ceil(lMin); e <= Math.floor(lMax); e++) {
+    const y = Y(10 ** e);
+    ctx.strokeStyle = line;
+    ctx.beginPath();
+    ctx.moveTo(m.l, y);
+    ctx.lineTo(W - m.r, y);
+    ctx.stroke();
+    ctx.fillStyle = muted;
+    ctx.fillText(`${10 ** e} MPa`, m.l - 6, y);
+  }
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'top';
+  for (let i = 0; i <= 5; i++) {
+    const h = hMin + (hMax - hMin) * i / 5;
+    const x = X(h);
+    ctx.strokeStyle = line;
+    ctx.globalAlpha = 0.5;
+    ctx.beginPath();
+    ctx.moveTo(x, m.t);
+    ctx.lineTo(x, H - m.b);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = muted;
+    ctx.fillText(fmtNumber(h), x, H - m.b + 6);
+  }
+  ctx.fillStyle = ink;
+  ctx.fillText('比焓 h（kJ/kg）', (m.l + W - m.r) / 2, H - m.b + 20);
+
+  const path = (points, style, width) => {
+    ctx.strokeStyle = style;
+    ctx.lineWidth = width;
+    ctx.beginPath();
+    points.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+    ctx.stroke();
+  };
+  ctx.lineWidth = 1.4;
+  ctx.globalAlpha = 0.75;
+  path(sat.map((s) => [X(s.h_f_jkg / 1000), Y(s.p_pa / 1e6)]), brand, 1.4);
+  path(sat.map((s) => [X(s.h_g_jkg / 1000), Y(s.p_pa / 1e6)]), brand, 1.4);
+  ctx.globalAlpha = 1;
+
+  const map = Object.fromEntries(pts.map((p) => [p.label, p]));
+  const order = res.cycle === 'basic' ? ['1', '2', '3', '4'] : ['1', "1'", '2', '3', "3'", '4'];
+  for (let i = 0; i < order.length - 1; i++) {
+    const a = map[order[i]], b = map[order[i + 1]];
+    if (!a || !b) continue;
+    const dashed = b.label === '4';
+    ctx.setLineDash(dashed ? [5, 4] : []);
+    path([[X(a.h_jkg / 1000), Y(a.p_pa / 1e6)], [X(b.h_jkg / 1000), Y(b.p_pa / 1e6)]], ink, 1.7);
+    ctx.setLineDash([]);
+  }
+  const last = map[order[order.length - 1]], first = map[order[0]];
+  if (last && first && res.cycle !== 'basic') {
+    ctx.setLineDash([5, 4]);
+    path([[X(last.h_jkg / 1000), Y(last.p_pa / 1e6)], [X(first.h_jkg / 1000), Y(first.p_pa / 1e6)]], ink, 1.7);
+    ctx.setLineDash([]);
+  }
+
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'bottom';
+  for (const p of pts) {
+    const x = X(p.h_jkg / 1000), y = Y(p.p_pa / 1e6);
+    ctx.fillStyle = accent;
+    ctx.fillRect(x - 3.5, y - 3.5, 7, 7);
+    ctx.fillStyle = ink;
+    ctx.fillText(p.label, x + 6, y - 4);
+  }
+}
+
+function initCyclePanel() {
+  const section = $('#panel-cycle');
+  const fluidSelect = $('#cy-fluid');
+  const refSelect = $('#cy-reference');
+  for (const f of META.fluids) {
+    const o = el('option', null, f.name);
+    o.value = f.fluid;
+    fluidSelect.append(o);
+  }
+  fluidSelect.value = 'R134a';
+  for (const r of META.reference_states) {
+    const o = el('option', null, r.name);
+    o.value = r.name;
+    o.title = r.description;
+    refSelect.append(o);
+  }
+  refSelect.value = 'IIR';
+
+  fillUnits($('#cy-te-unit'), 'temperature');
+  fillUnits($('#cy-tc-unit'), 'temperature');
+  fillUnits($('#cy-sh-unit'), 'temperature_difference');
+  fillUnits($('#cy-sc-unit'), 'temperature_difference');
+  fillUnits($('#cy-q-unit'), 'power');
+  for (const id of ['suction', 'liquid', 'discharge']) {
+    fillUnits($(`#cy-ov-${id}-t-unit`), 'temperature');
+  }
+  $('#cy-te').value = String(U.fromSI(278.15, 'temperature', $('#cy-te-unit').value));
+  $('#cy-tc').value = String(U.fromSI(313.15, 'temperature', $('#cy-tc-unit').value));
+  $('#cy-sh').value = '5';
+  $('#cy-sc').value = '3';
+  $('#cy-eta').value = '0.80';
+
+  const st = { cycle: 'basic' };
+  function syncCycleVisibility() {
+    $('#cy-sh-wrap').hidden = st.cycle === 'basic';
+    $('#cy-sc-wrap').hidden = st.cycle !== 'superheat_subcool';
+    $('#cy-eta-wrap').hidden = $('#cy-ov-discharge').value === 't';
+  }
+  $$('#cy-type .seg').forEach((b) => b.addEventListener('click', () => {
+    st.cycle = b.dataset.cycle;
+    $$('#cy-type .seg').forEach((x) => x.classList.toggle('active', x === b));
+    syncCycleVisibility();
+    refresh();
+  }));
+
+  for (const id of ['suction', 'liquid', 'discharge']) {
+    $(`#cy-ov-${id}`).addEventListener('change', () => {
+      $(`#cy-ov-${id}-wrap`).hidden = $(`#cy-ov-${id}`).value !== 't';
+      if (id === 'discharge') syncCycleVisibility();
+      refresh();
+    });
+  }
+
+  function numValue(id, unitId, quantity) {
+    const input = $(id);
+    if (!input || input.value.trim() === '') return null;
+    const val = Number(input.value);
+    if (!Number.isFinite(val)) return null;
+    return U.toSI(val, quantity, $(unitId).value);
+  }
+
+  function overridesPayload() {
+    const overrides = {};
+    const map = { suction: 't_suction_k', liquid: 't_liquid_k', discharge: 't_discharge_k' };
+    for (const [key, name] of Object.entries(map)) {
+      if ($(`#cy-ov-${key}`).value !== 't') continue;
+      const v = numValue(`#cy-ov-${key}-t`, `#cy-ov-${key}-t-unit`, 'temperature');
+      if (v === null) return null;
+      overrides[name] = v;
+    }
+    return overrides;
+  }
+
+  async function refresh() {
+    const te = numValue('#cy-te', '#cy-te-unit', 'temperature');
+    const tc = numValue('#cy-tc', '#cy-tc-unit', 'temperature');
+    if (te === null || tc === null) return;
+    const overrides = overridesPayload();
+    if (overrides === null) return;
+    const eta = $('#cy-ov-discharge').value === 't' ? null : Number($('#cy-eta').value);
+    const sh = numValue('#cy-sh', '#cy-sh-unit', 'temperature_difference');
+    const sc = numValue('#cy-sc', '#cy-sc-unit', 'temperature_difference');
+    const q = numValue('#cy-q', '#cy-q-unit', 'power');
+    try {
+      const res = await api.post('/cycle/solve', {
+        fluid: fluidSelect.value,
+        cycle: st.cycle,
+        t_evap_k: te,
+        t_cond_k: tc,
+        superheat_k: st.cycle === 'basic' ? 0 : (sh ?? undefined),
+        subcool_k: st.cycle === 'superheat_subcool' ? (sc ?? undefined) : 0,
+        eta_isen: eta === null || !Number.isFinite(eta) ? undefined : eta,
+        q_evap_kw: q === null ? undefined : q / 1000,
+        overrides: Object.keys(overrides).length ? overrides : undefined,
+        reference: refSelect.value,
+      });
+      clearError($('#cy-errors'));
+      renderCycle(res);
+    } catch (err) {
+      showError($('#cy-errors'), err);
+    }
+  }
+
+  function renderCycle(res) {
+    const perf = res.performance;
+    const items = [
+      { label: '蒸发压力 Pe', v: perf.p_evap_pa, quantity: 'pressure', emphasis: true },
+      { label: '冷凝压力 Pc', v: perf.p_cond_pa, quantity: 'pressure', emphasis: true },
+      { label: '压比 π', v: perf.pressure_ratio, unit: '-' },
+      { label: 'q₀ 蒸发段有效制冷量', v: perf.q0_evap_jkg, quantity: 'energy_specific', emphasis: true },
+      { label: '吸气过热段吸热量', v: perf.q_superheat_jkg, quantity: 'energy_specific' },
+      { label: "q₀′ 含过热合计", v: perf.q0_total_jkg, quantity: 'energy_specific' },
+      { label: '单位压缩功 w', v: perf.w_jkg, quantity: 'energy_specific', emphasis: true },
+      { label: '冷凝放热量 qₖ', v: perf.qk_jkg, quantity: 'energy_specific' },
+      { label: 'COP（理论）', v: perf.cop_theoretical, unit: '-', emphasis: true },
+      { label: 'COP（实际，ηs 已计入）', v: perf.cop_actual, unit: '-', emphasis: true },
+      { label: '单位容积制冷量 qv', v: perf.qv_jm3 / 1000, unit: 'kJ/m³' },
+      { label: '排气温度', v: perf.t_discharge_k, quantity: 'temperature' },
+      { label: '吸气过热度（实际）', v: perf.superheat_suction_k, quantity: 'temperature_difference' },
+      { label: '节流前过冷度（实际）', v: perf.subcool_liquid_k, quantity: 'temperature_difference' },
+      { label: '实际等熵效率', v: perf.eta_isen_actual, quantity: 'fraction' },
+    ];
+    if (perf.mass_flow_kgs !== undefined) {
+      items.push(
+        { label: '制冷剂质量流量', v: perf.mass_flow_kgs, quantity: 'mass_flow', emphasis: true },
+        { label: '压缩机功率', v: perf.power_compressor_kw * 1000, quantity: 'power', emphasis: true },
+        { label: '冷凝器负荷', v: perf.q_condenser_kw * 1000, quantity: 'power' },
+        { label: '吸气容积流量', v: perf.volume_flow_m3s, quantity: 'flow_volume' },
+      );
+    }
+
+    const rows = res.points.map((p) => [
+      p.label,
+      p.name,
+      U.show(p.t_k, 'temperature').text,
+      U.show(p.p_pa, 'pressure').text,
+      U.show(p.h_jkg, 'energy_specific').text,
+      U.show(p.s_jkgk, 'entropy_specific').text,
+      fmtNumber(p.v_m3kg),
+      U.show(p.rho_kgm3, 'density').text,
+      p.x !== null && p.x !== undefined ? `x = ${fmtNumber(p.x)}` : p.phase,
+    ]);
+
+    renderResult($('#cy-results'), {
+      mediumLabel: `${res.fluid_name} · ${res.cycle_label}`,
+      reference: res.reference,
+      source: res.source,
+      warnings: res.warnings || [],
+      items,
+      table: {
+        headers: ['点', '位置', `T（${U.symbol('temperature')}）`, `P（${U.symbol('pressure')}）`,
+          `h（${U.symbol('energy_specific')}）`, `s（${U.symbol('entropy_specific')}）`,
+          'v m³/kg', `ρ（${U.symbol('density')}）`, '相区 / 干度'],
+        rows,
+        note: '推导口径：吴业正《制冷原理及设备》理论循环；h、s 随所选基准整体平移。',
+      },
+    });
+
+    const holder = $('#cy-results');
+    const cap = el('p', 'hint', 'lgP-h 简图：饱和包络线 + 循环框线（虚线为等焓节流），无等温/等熵线网格。');
+    holder.append(cap);
+    drawLgph(holder, res);
+
+    setExport($('#cy-export'), {
+      title: `${res.fluid_name} ${res.cycle_label}`,
+      rows: [
+        ...baseRows(items),
+        ...res.points.map((p) => [`点 ${p.label} ${p.name}`,
+          `T=${U.show(p.t_k, 'temperature').text}，P=${U.show(p.p_pa, 'pressure').text}，h=${U.show(p.h_jkg, 'energy_specific').text}，s=${U.show(p.s_jkgk, 'entropy_specific').text}`]),
+      ],
+    });
+  }
+
+  section.addEventListener('input', debounce(refresh, 250));
+  section.addEventListener('change', (e) => { if (e.target.matches('select')) refresh(); });
+  section.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches('input')) refresh(); });
+
+  syncCycleVisibility();
+  registerPanel('cycle', { refresh });
+}
+
+/* ---------------- 蒸汽表 ---------------- */
+
+function initSteamPanel() {
+  const section = $('#panel-steam');
+
+  fillUnits($('#st-value-unit'), 'pressure');
+  fillUnits($('#stab-start-unit'), 'pressure');
+  fillUnits($('#stab-end-unit'), 'pressure');
+  fillUnits($('#stab-step-unit'), 'pressure');
+  $('#st-value').value = String(U.fromSI(100000, 'pressure', $('#st-value-unit').value));
+  $('#stab-start').value = String(U.fromSI(0.1e6, 'pressure', $('#stab-start-unit').value));
+  $('#stab-end').value = String(U.fromSI(1.6e6, 'pressure', $('#stab-end-unit').value));
+  $('#stab-step').value = String(U.fromSI(0.1e6, 'pressure', $('#stab-step-unit').value));
+
+  const mode = { mode: 'point' };
+  $$('#steam-mode .seg').forEach((b) => b.addEventListener('click', () => {
+    mode.mode = b.dataset.mode;
+    $$('#steam-mode .seg').forEach((x) => x.classList.toggle('active', x === b));
+    $('#steam-point-pane').hidden = mode.mode !== 'point';
+    $('#steam-table-pane').hidden = mode.mode !== 'table';
+    refresh();
+  }));
+
+  $('#st-by').addEventListener('change', () => {
+    fillUnits($('#st-value-unit'), $('#st-by').value === 'temperature' ? 'temperature' : 'pressure');
+    $('#st-value').value = '';
+    refresh();
+  });
+
+  $('#stab-by').addEventListener('change', () => {
+    const q = $('#stab-by').value === 'temperature' ? 'temperature' : 'pressure';
+    fillUnits($('#stab-start-unit'), q);
+    fillUnits($('#stab-end-unit'), q);
+    fillUnits($('#stab-step-unit'), q === 'temperature' ? 'temperature_difference' : 'pressure');
+    refresh();
+  });
+
+  function numValue(id, unitId, quantity) {
+    const input = $(id);
+    if (!input || input.value.trim() === '') return null;
+    const val = Number(input.value);
+    if (!Number.isFinite(val)) return null;
+    return U.toSI(val, quantity, $(unitId).value);
+  }
+
+  function satItems(res) {
+    return [
+      { label: '饱和压力 P', v: res.p_sat_pa, quantity: 'pressure', emphasis: true },
+      { label: '饱和温度 ts', v: res.t_sat_k, quantity: 'temperature', emphasis: true },
+      { label: '饱和液比容 v′', v: res.v_f_m3kg, unit: 'm³/kg' },
+      { label: '饱和汽比容 v″', v: res.v_g_m3kg, unit: 'm³/kg' },
+      { label: '饱和液密度 ρ′', v: res.rho_f_kgm3, quantity: 'density' },
+      { label: '饱和汽密度 ρ″', v: res.rho_g_kgm3, quantity: 'density' },
+      { label: '饱和液比焓 h′', v: res.h_f_jkg, quantity: 'energy_specific', emphasis: true },
+      { label: '饱和汽比焓 h″', v: res.h_g_jkg, quantity: 'energy_specific', emphasis: true },
+      { label: '汽化潜热 r', v: res.r_jkg, quantity: 'energy_specific', emphasis: true },
+      { label: '饱和液比熵 s′', v: res.s_f_jkgk, quantity: 'entropy_specific' },
+      { label: '饱和汽比熵 s″', v: res.s_g_jkgk, quantity: 'entropy_specific' },
+    ];
+  }
+
+  async function refreshPoint() {
+    const by = $('#st-by').value;
+    const value = numValue('#st-value', '#st-value-unit', by === 'temperature' ? 'temperature' : 'pressure');
+    if (value === null) return;
+    try {
+      const res = await api.post('/steam/saturation', { by, value });
+      clearError($('#st-errors'));
+      const items = satItems(res);
+      renderResult($('#st-results'), {
+        mediumLabel: '水蒸气',
+        phase: '饱和',
+        reference: res.reference,
+        source: res.source,
+        warnings: res.warnings || [],
+        items,
+        note: '水蒸气表（非制冷剂）；h、s 以三相点（0.01 ℃）饱和液为基准。',
+      });
+      setExport($('#st-export'), { title: '饱和水蒸气性质', rows: baseRows(items) });
+    } catch (err) {
+      showError($('#st-errors'), err);
+    }
+  }
+
+  async function refreshTable() {
+    const by = $('#stab-by').value;
+    const q = by === 'temperature' ? 'temperature' : 'pressure';
+    const stepQ = by === 'temperature' ? 'temperature_difference' : 'pressure';
+    const start = numValue('#stab-start', '#stab-start-unit', q);
+    const end = numValue('#stab-end', '#stab-end-unit', q);
+    const step = numValue('#stab-step', '#stab-step-unit', stepQ);
+    if (start === null || end === null || step === null) return;
+    try {
+      const res = await api.post('/steam/saturation_table', { by, start, end, step });
+      clearError($('#stab-errors'));
+      const rows = res.rows.map((r) => [
+        U.show(r.t_sat_k, 'temperature').text,
+        U.show(r.p_sat_pa, 'pressure').text,
+        fmtNumber(r.v_f_m3kg),
+        fmtNumber(r.v_g_m3kg),
+        U.show(r.h_f_jkg, 'energy_specific').text,
+        U.show(r.h_g_jkg, 'energy_specific').text,
+        U.show(r.r_jkg, 'energy_specific').text,
+        U.show(r.s_f_jkgk, 'entropy_specific').text,
+        U.show(r.s_g_jkgk, 'entropy_specific').text,
+      ]);
+      renderResult($('#stab-results'), {
+        mediumLabel: '水蒸气',
+        reference: res.reference,
+        source: res.source,
+        table: {
+          headers: [
+            `ts（${U.symbol('temperature')}）`,
+            `P（${U.symbol('pressure')}）`,
+            'v′ m³/kg',
+            'v″ m³/kg',
+            `h′（${U.symbol('energy_specific')}）`,
+            `h″（${U.symbol('energy_specific')}）`,
+            `r（${U.symbol('energy_specific')}）`,
+            `s′（${U.symbol('entropy_specific')}）`,
+            `s″（${U.symbol('entropy_specific')}）`,
+          ],
+          rows,
+          note: '整表由 IAPWS-IF97 实时生成；水蒸气表（非制冷剂）。',
+        },
+      });
+      const exportRows = res.rows.map((r, i) => [
+        `第 ${i + 1} 行 ts=${U.show(r.t_sat_k, 'temperature').text}`,
+        `P=${U.show(r.p_sat_pa, 'pressure').text}，v′=${fmtNumber(r.v_f_m3kg)}，v″=${fmtNumber(r.v_g_m3kg)}，h′=${U.show(r.h_f_jkg, 'energy_specific').text}，h″=${U.show(r.h_g_jkg, 'energy_specific').text}，r=${U.show(r.r_jkg, 'energy_specific').text}，s′=${U.show(r.s_f_jkgk, 'entropy_specific').text}，s″=${U.show(r.s_g_jkgk, 'entropy_specific').text}`,
+      ]);
+      setExport($('#stab-export'), { title: '饱和水蒸气整表', rows: exportRows });
+    } catch (err) {
+      showError($('#stab-errors'), err);
+    }
+  }
+
+  function refresh() {
+    if (mode.mode === 'point') refreshPoint();
+    else refreshTable();
+  }
+
+  section.addEventListener('input', debounce(refresh, 250));
+  section.addEventListener('change', (e) => { if (e.target.matches('select')) refresh(); });
+  section.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches('input')) refresh(); });
+
+  refresh();
+  registerPanel('steam', { refresh });
+}
+
 /* ---------------- 单位换算 ---------------- */
 
 function initConvertPanel() {
@@ -1360,7 +1800,9 @@ async function boot() {
     initDuctPanel();
     initWaterPanel();
     initRefrigPanel();
+    initCyclePanel();
     initMoistAirPanel();
+    initSteamPanel();
     initConvertPanel();
 
     $$('.nav-item').forEach((b) => b.addEventListener('click', () => switchPanel(b.dataset.panel)));

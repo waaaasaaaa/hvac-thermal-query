@@ -7,7 +7,7 @@ import asyncio
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import StreamingResponse
 
-from ...core import coolprop_rt, duct, metadata, moist_air, refrigerant, state, steam, water_pipe
+from ...core import coolprop_rt, cycle, duct, metadata, moist_air, refrigerant, state, steam, water_pipe
 from ...lifecycle import STREAM_PING_S, get_lifecycle
 from . import schemas
 
@@ -140,9 +140,26 @@ def steam_saturation(req: schemas.SteamSaturationRequest) -> dict:
     return _with_meta(result)
 
 
+@router.post("/steam/saturation_table", summary="饱和水蒸气整表（FR-601）")
+def steam_saturation_table(req: schemas.SteamSaturationTableRequest) -> dict:
+    result = steam.saturation_table(req.by, req.start, req.end, req.step)
+    return _with_meta(result)
+
+
 @router.post("/steam/state", summary="水/水蒸气状态点")
 def steam_state(req: schemas.SteamStateRequest) -> dict:
     result = state.state_point("steam", req.pair, req.values)
+    return _with_meta(result)
+
+
+@router.post("/cycle/solve", summary="制冷循环求解（M8）：循环模板 + 状态点指定")
+def cycle_solve(req: schemas.CycleSolveRequest) -> dict:
+    result = cycle.solve(
+        req.fluid, req.cycle, req.t_evap_k, req.t_cond_k,
+        superheat_k=req.superheat_k, subcool_k=req.subcool_k,
+        eta_isen=req.eta_isen, q_evap_kw=req.q_evap_kw,
+        overrides=req.overrides, reference=req.reference,
+    )
     return _with_meta(result)
 
 

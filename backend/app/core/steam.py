@@ -64,6 +64,42 @@ def saturation_at_temperature(t_k: float) -> dict:
     return _sat_payload(t_k, p)
 
 
+def saturation_table(by: str, start: float, end: float, step: float, max_rows: int = 500) -> dict:
+    """FR-601 饱和水蒸气整表。
+
+    by="temperature" 时 start/end/step 为 K；by="pressure" 时为 Pa。
+    """
+    require(by in ("temperature", "pressure"), "TABLE_DIRECTION_INVALID",
+            "对照方向应为 temperature 或 pressure", {"by": by})
+    require(step > 0, "STEP_NONPOSITIVE", "步长必须大于 0", {"step": step})
+    require(end > start, "RANGE_INVALID", "终止值必须大于起始值", {"start": start, "end": end})
+    n = int(round((end - start) / step, 9)) + 1
+    require(n <= max_rows, "TABLE_TOO_LARGE", f"行数 {n} 超过上限 {max_rows}，请增大步长", {"n": n})
+    rows = []
+    for i in range(n):
+        value = start + i * step
+        sat = saturation_at_temperature(value) if by == "temperature" else saturation_at_pressure(value)
+        rows.append({
+            "t_sat_k": sat["t_sat_k"],
+            "p_sat_pa": sat["p_sat_pa"],
+            "v_f_m3kg": sat["v_f_m3kg"],
+            "v_g_m3kg": sat["v_g_m3kg"],
+            "h_f_jkg": sat["h_f_jkg"],
+            "h_g_jkg": sat["h_g_jkg"],
+            "r_jkg": sat["r_jkg"],
+            "s_f_jkgk": sat["s_f_jkgk"],
+            "s_g_jkgk": sat["s_g_jkgk"],
+        })
+    return {
+        "medium": "steam",
+        "by": by,
+        "rows": rows,
+        "warnings": [],
+        "reference": REFERENCE,
+        "source": SOURCE,
+    }
+
+
 def _sat_payload(t_k: float, p_pa: float) -> dict:
     hf = _call("H", "T", t_k, "Q", 0)
     hg = _call("H", "T", t_k, "Q", 1)

@@ -120,10 +120,22 @@ fs.mkdirSync(OUT, { recursive: true });
   await page.screenshot({ path: path.join(OUT, '11-site-mode.png'), fullPage: true });
   await page.click('#btn-site');
 
-  // 未开放模块
+  // 制冷循环
   await page.click('.nav-item[data-panel="cycle"]');
-  log('cycle locked visible', await page.locator('#panel-cycle .locked-card').isVisible());
-  await page.screenshot({ path: path.join(OUT, '12-locked.png') });
+  await page.waitForTimeout(900);
+  log('cycle cards', await page.locator('#cy-results .card').count());
+  log('cycle points rows', await page.locator('#cy-results tbody tr').count());
+  await page.screenshot({ path: path.join(OUT, '12-cycle.png'), fullPage: true });
+
+  // 回热循环 + 状态点指定（吸气温度）
+  await page.click('#cy-type .seg[data-cycle="regenerator"]');
+  await page.waitForTimeout(900);
+  log('cycle regen rows', await page.locator('#cy-results tbody tr').count());
+  await page.selectOption('#cy-ov-suction', 't');
+  await page.fill('#cy-ov-suction-t', '15');
+  await page.waitForTimeout(900);
+  log('cycle override cards', await page.locator('#cy-results .card').count());
+  await page.screenshot({ path: path.join(OUT, '12b-cycle-regen.png'), fullPage: true });
 
   // 错误提示（非法输入）
   await page.click('.nav-item[data-panel="state"]');
@@ -135,6 +147,16 @@ fs.mkdirSync(OUT, { recursive: true });
   log('error shown', await page.locator('#state-errors').evaluate((n) => n.classList.contains('show')));
   log('error text', (await page.locator('#state-errors').innerText()).replace(/\s+/g, ' ').slice(0, 60));
   await page.screenshot({ path: path.join(OUT, '13-error.png'), fullPage: true });
+
+  // 蒸汽表
+  await page.click('.nav-item[data-panel="steam"]');
+  await page.waitForTimeout(700);
+  log('steam point cards', await page.locator('#st-results .card').count());
+  log('steam ts', (await page.locator('#st-results .card').nth(1).innerText()).replace(/\s+/g, ' '));
+  await page.click('#steam-mode .seg[data-mode="table"]');
+  await page.waitForTimeout(900);
+  log('steam table rows', await page.locator('#stab-results tbody tr').count());
+  await page.screenshot({ path: path.join(OUT, '14-steam.png'), fullPage: true });
 
   log('console errors', errors.length);
   for (const e of errors) console.log('  ', e);

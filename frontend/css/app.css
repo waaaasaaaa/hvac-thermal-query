@@ -280,3 +280,6 @@ body.site-mode .field input, body.site-mode .field select { height: 46px; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation: none !important; transition: none !important; }
 }
+
+/* lgP-h 简图 */
+.lgph { width: 100%; max-width: 760px; margin-top: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }

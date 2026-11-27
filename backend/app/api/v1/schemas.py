@@ -126,9 +126,32 @@ class SteamSaturationRequest(BaseModel):
     value: float = Field(..., description="by=temperature 时为 K；by=pressure 时为 Pa")
 
 
+class SteamSaturationTableRequest(BaseModel):
+    by: Literal["temperature", "pressure"]
+    start: float = Field(..., description="by=temperature 时为 K；by=pressure 时为 Pa")
+    end: float
+    step: float = Field(..., gt=0)
+
+
 class SteamStateRequest(BaseModel):
     pair: tuple[str, str]
     values: dict[str, float]
+
+
+class CycleSolveRequest(BaseModel):
+    fluid: str
+    cycle: Literal["basic", "superheat_subcool", "regenerator"]
+    t_evap_k: float = Field(..., description="蒸发温度 K（按露点取蒸发压力）")
+    t_cond_k: float = Field(..., description="冷凝温度 K（按泡点取冷凝压力）")
+    superheat_k: float = Field(5.0, description="吸气过热度 K；basic 模板强制为 0")
+    subcool_k: float = Field(3.0, description="液体过冷度 K；basic 强制 0，regenerator 由回热器能量平衡确定")
+    eta_isen: float = Field(0.80, gt=0, le=1, description="压缩机等熵效率；指定排气温度时仅用于反算实际效率")
+    q_evap_kw: float | None = Field(None, gt=0, description="制冷量 kW（可选），给出后附质量流量与压缩机功率")
+    overrides: dict[str, float] | None = Field(
+        None,
+        description="状态点指定：t_suction_k / t_liquid_k / t_discharge_k（K），覆盖默认绑定",
+    )
+    reference: str = "IIR"
 
 
 class LifecyclePolicyRequest(BaseModel):

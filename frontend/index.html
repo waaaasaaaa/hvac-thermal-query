@@ -60,18 +60,17 @@
         <svg class="nav-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M7 17a4 4 0 1 1 .8-7.9A5.5 5.5 0 0 1 18 7a5 5 0 0 1 0 10H7Z" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M9 20h6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
         <span>湿空气</span>
       </button>
+      <button class="nav-item" data-panel="cycle" type="button">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M7 7a7 7 0 0 1 11.5 2M17 17A7 7 0 0 1 5.5 15" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="m16 4 2.5 5L21 6M8 20l-2.5-5L3 18" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span>制冷循环</span>
+      </button>
+      <button class="nav-item" data-panel="steam" type="button">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2" stroke="currentColor" stroke-width="1.7"/><path d="M4 9h16M9 9v11M13 13h3M13 16h3" stroke="currentColor" stroke-width="1.7"/></svg>
+        <span>蒸汽表</span>
+      </button>
       <button class="nav-item" data-panel="convert" type="button">
         <svg class="nav-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 8h14M15 5l3 3-3 3M20 16H6M9 13l-3 3 3 3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
         <span>单位换算</span>
-      </button>
-      <div class="nav-sep nav-sep-later">规划中</div>
-      <button class="nav-item locked" data-panel="cycle" type="button">
-        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M7 7a7 7 0 0 1 11.5 2M17 17A7 7 0 0 1 5.5 15" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="m16 4 2.5 5L21 6M8 20l-2.5-5L3 18" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        <span>制冷循环</span><span class="lock">未开放</span>
-      </button>
-      <button class="nav-item locked" data-panel="steam" type="button">
-        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2" stroke="currentColor" stroke-width="1.7"/><path d="M4 9h16M9 9v11M13 13h3M13 16h3" stroke="currentColor" stroke-width="1.7"/></svg>
-        <span>蒸汽表</span><span class="lock">V1.1</span>
       </button>
       <div class="sidenav-foot">
         <span class="offline-dot" aria-hidden="true"></span>
@@ -362,21 +361,86 @@
         <div class="export-bar" id="cv-export"></div>
       </section>
 
-      <!-- 未开放 -->
+      <!-- 制冷循环 -->
       <section class="panel" id="panel-cycle">
-        <div class="panel-head"><h2>制冷循环</h2></div>
-        <div class="locked-card">
-          <strong>未开放（计划 V2.0）</strong>
-          <p>蒸发/冷凝温度 → 四状态点 → 制冷量/COP 的 lgP-h 循环将在 V2.0 提供。当前版本可用“制冷剂”页查询各状态点。</p>
-          <button class="btn ghost" type="button" data-jump="refrig">去查制冷剂状态点</button>
+        <div class="panel-head">
+          <span class="eyebrow">暖通工程计算</span>
+          <h2>制冷循环</h2>
+          <p class="hint">循环推导按吴业正《制冷原理及设备》理论循环口径；制冷量分段列出（蒸发段有效 / 吸气过热段 / 含过热合计），理论与实际 COP 双出。</p>
         </div>
+        <div class="toolbar">
+          <div class="segmented" id="cy-type">
+            <button class="seg active" data-cycle="basic" type="button">基本理论循环</button>
+            <button class="seg" data-cycle="superheat_subcool" type="button">过冷 / 过热</button>
+            <button class="seg" data-cycle="regenerator" type="button">回热循环</button>
+          </div>
+          <label class="inline-field"><span>工质</span><select id="cy-fluid"></select></label>
+          <label class="inline-field"><span>焓基准</span><select id="cy-reference"></select></label>
+        </div>
+
+        <div class="fields">
+          <label class="field"><span>蒸发温度 te</span><span class="input-unit"><input id="cy-te" type="number" step="any"><select id="cy-te-unit"></select></span></label>
+          <label class="field"><span>冷凝温度 tc</span><span class="input-unit"><input id="cy-tc" type="number" step="any"><select id="cy-tc-unit"></select></span></label>
+          <label class="field" id="cy-sh-wrap"><span>吸气过热度 Δt_sh</span><span class="input-unit"><input id="cy-sh" type="number" step="any"><select id="cy-sh-unit"></select></span></label>
+          <label class="field" id="cy-sc-wrap"><span>液体过冷度 Δt_sc</span><span class="input-unit"><input id="cy-sc" type="number" step="any"><select id="cy-sc-unit"></select></span></label>
+          <label class="field" id="cy-eta-wrap"><span>等熵效率 ηs</span><input id="cy-eta" type="number" step="0.01" min="0.1" max="1"></label>
+          <label class="field"><span>制冷量 Q₀（可选）</span><span class="input-unit"><input id="cy-q" type="number" step="any" placeholder="留空不输出流量"><select id="cy-q-unit"></select></span></label>
+        </div>
+
+        <div class="toolbar">
+          <span class="toolbar-label">状态点指定</span>
+          <label class="inline-field"><span>吸气状态</span>
+            <select id="cy-ov-suction"><option value="">默认（饱和 + 过热度）</option><option value="t">指定温度</option></select>
+            <span class="input-unit" id="cy-ov-suction-wrap" hidden><input id="cy-ov-suction-t" type="number" step="any"><select id="cy-ov-suction-t-unit"></select></span>
+          </label>
+          <label class="inline-field"><span>节流前</span>
+            <select id="cy-ov-liquid"><option value="">默认（饱和液 + 过冷度）</option><option value="t">指定温度</option></select>
+            <span class="input-unit" id="cy-ov-liquid-wrap" hidden><input id="cy-ov-liquid-t" type="number" step="any"><select id="cy-ov-liquid-t-unit"></select></span>
+          </label>
+          <label class="inline-field"><span>排气状态</span>
+            <select id="cy-ov-discharge"><option value="">默认（等熵效率 ηs）</option><option value="t">指定温度</option></select>
+            <span class="input-unit" id="cy-ov-discharge-wrap" hidden><input id="cy-ov-discharge-t" type="number" step="any"><select id="cy-ov-discharge-t-unit"></select></span>
+          </label>
+        </div>
+
+        <div class="errors" id="cy-errors" aria-live="polite"></div>
+        <div class="results" id="cy-results"></div>
+        <div class="export-bar" id="cy-export"></div>
       </section>
+      <!-- 蒸汽表 -->
       <section class="panel" id="panel-steam">
-        <div class="panel-head"><h2>饱和水蒸气表</h2></div>
-        <div class="locked-card">
-          <strong>计划 V1.1 开放</strong>
-          <p>M6 蒸汽表页面为 P1 需求。V1.0 可在“状态点 → 蒸汽”中按 P、T 或 P、h 查询水蒸气状态；饱和表整表将在 V1.1 开放。</p>
-          <button class="btn ghost" type="button" data-jump="state" data-media="steam">去状态点查蒸汽</button>
+        <div class="panel-head">
+          <span class="eyebrow">暖通工程计算</span>
+          <h2>饱和水蒸气表</h2>
+          <p class="hint">按 IAPWS-IF97 实时计算，标注"水蒸气表，非制冷剂"以与制冷剂页区分。</p>
+        </div>
+        <div class="toolbar">
+          <div class="segmented" id="steam-mode">
+            <button class="seg active" data-mode="point" type="button">单点查询</button>
+            <button class="seg" data-mode="table" type="button">整表</button>
+          </div>
+        </div>
+
+        <div id="steam-point-pane">
+          <div class="fields">
+            <label class="field"><span>基准</span><select id="st-by"><option value="pressure">压力</option><option value="temperature">温度</option></select></label>
+            <label class="field"><span>数值</span><span class="input-unit"><input id="st-value" type="number" step="any"><select id="st-value-unit"></select></span></label>
+          </div>
+          <div class="errors" id="st-errors" aria-live="polite"></div>
+          <div class="results" id="st-results"></div>
+          <div class="export-bar" id="st-export"></div>
+        </div>
+
+        <div id="steam-table-pane" hidden>
+          <div class="fields">
+            <label class="field"><span>方向</span><select id="stab-by"><option value="pressure">按压力</option><option value="temperature">按温度</option></select></label>
+            <label class="field"><span>起始</span><span class="input-unit"><input id="stab-start" type="number" step="any"><select id="stab-start-unit"></select></span></label>
+            <label class="field"><span>终止</span><span class="input-unit"><input id="stab-end" type="number" step="any"><select id="stab-end-unit"></select></span></label>
+            <label class="field"><span>步长</span><span class="input-unit"><input id="stab-step" type="number" step="any"><select id="stab-step-unit"></select></span></label>
+          </div>
+          <div class="errors" id="stab-errors" aria-live="polite"></div>
+          <div class="results" id="stab-results"></div>
+          <div class="export-bar" id="stab-export"></div>
         </div>
       </section>
 

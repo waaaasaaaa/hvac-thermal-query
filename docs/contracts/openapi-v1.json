@@ -657,6 +657,46 @@
         }
       }
     },
+    "/api/v1/steam/saturation_table": {
+      "post": {
+        "summary": "饱和水蒸气整表（FR-601）",
+        "operationId": "steam_saturation_table_api_v1_steam_saturation_table_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SteamSaturationTableRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Steam Saturation Table Api V1 Steam Saturation Table Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/steam/state": {
       "post": {
         "summary": "水/水蒸气状态点",
@@ -680,6 +720,46 @@
                   "additionalProperties": true,
                   "type": "object",
                   "title": "Response Steam State Api V1 Steam State Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/cycle/solve": {
+      "post": {
+        "summary": "制冷循环求解（M8）：循环模板 + 状态点指定",
+        "operationId": "cycle_solve_api_v1_cycle_solve_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CycleSolveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Cycle Solve Api V1 Cycle Solve Post"
                 }
               }
             }
@@ -840,6 +920,94 @@
   },
   "components": {
     "schemas": {
+      "CycleSolveRequest": {
+        "properties": {
+          "fluid": {
+            "type": "string",
+            "title": "Fluid"
+          },
+          "cycle": {
+            "type": "string",
+            "enum": [
+              "basic",
+              "superheat_subcool",
+              "regenerator"
+            ],
+            "title": "Cycle"
+          },
+          "t_evap_k": {
+            "type": "number",
+            "title": "T Evap K",
+            "description": "蒸发温度 K（按露点取蒸发压力）"
+          },
+          "t_cond_k": {
+            "type": "number",
+            "title": "T Cond K",
+            "description": "冷凝温度 K（按泡点取冷凝压力）"
+          },
+          "superheat_k": {
+            "type": "number",
+            "title": "Superheat K",
+            "description": "吸气过热度 K；basic 模板强制为 0",
+            "default": 5.0
+          },
+          "subcool_k": {
+            "type": "number",
+            "title": "Subcool K",
+            "description": "液体过冷度 K；basic 强制 0，regenerator 由回热器能量平衡确定",
+            "default": 3.0
+          },
+          "eta_isen": {
+            "type": "number",
+            "maximum": 1.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Eta Isen",
+            "description": "压缩机等熵效率；指定排气温度时仅用于反算实际效率",
+            "default": 0.8
+          },
+          "q_evap_kw": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Q Evap Kw",
+            "description": "制冷量 kW（可选），给出后附质量流量与压缩机功率"
+          },
+          "overrides": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "number"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Overrides",
+            "description": "状态点指定：t_suction_k / t_liquid_k / t_discharge_k（K），覆盖默认绑定"
+          },
+          "reference": {
+            "type": "string",
+            "title": "Reference",
+            "default": "IIR"
+          }
+        },
+        "type": "object",
+        "required": [
+          "fluid",
+          "cycle",
+          "t_evap_k",
+          "t_cond_k"
+        ],
+        "title": "CycleSolveRequest"
+      },
       "DuctFrictionRequest": {
         "properties": {
           "q_m3s": {
@@ -1384,6 +1552,40 @@
           "value"
         ],
         "title": "SteamSaturationRequest"
+      },
+      "SteamSaturationTableRequest": {
+        "properties": {
+          "by": {
+            "type": "string",
+            "enum": [
+              "temperature",
+              "pressure"
+            ],
+            "title": "By"
+          },
+          "start": {
+            "type": "number",
+            "title": "Start",
+            "description": "by=temperature 时为 K；by=pressure 时为 Pa"
+          },
+          "end": {
+            "type": "number",
+            "title": "End"
+          },
+          "step": {
+            "type": "number",
+            "exclusiveMinimum": 0.0,
+            "title": "Step"
+          }
+        },
+        "type": "object",
+        "required": [
+          "by",
+          "start",
+          "end",
+          "step"
+        ],
+        "title": "SteamSaturationTableRequest"
       },
       "SteamStateRequest": {
         "properties": {

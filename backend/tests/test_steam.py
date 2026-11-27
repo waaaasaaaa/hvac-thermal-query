@@ -58,3 +58,33 @@ def test_out_of_range():
     with pytest.raises(DomainError) as exc:
         steam.saturation_at_temperature(700.0)
     assert exc.value.code == "STEAM_ABOVE_CRITICAL"
+
+
+def test_saturation_table_by_pressure():
+    table = steam.saturation_table("pressure", 0.1e6, 1.6e6, 0.1e6)
+    assert len(table["rows"]) == 16
+    assert table["rows"][0]["t_sat_k"] == pytest.approx(372.76, abs=0.05)
+    assert table["rows"][-1]["t_sat_k"] == pytest.approx(201.37 + 273.15, abs=0.1)
+    for row in table["rows"]:
+        assert row["r_jkg"] == pytest.approx(row["h_g_jkg"] - row["h_f_jkg"], rel=1e-9)
+
+
+def test_saturation_table_by_temperature():
+    table = steam.saturation_table("temperature", 273.16, 373.16, 10.0)
+    assert len(table["rows"]) == 11
+    assert table["rows"][-1]["p_sat_pa"] == pytest.approx(101_800, abs=600)
+
+
+def test_saturation_table_validation():
+    with pytest.raises(DomainError) as exc:
+        steam.saturation_table("pressure", 1e6, 2e6, 0.0)
+    assert exc.value.code == "STEP_NONPOSITIVE"
+    with pytest.raises(DomainError) as exc:
+        steam.saturation_table("pressure", 1e6, 1e6, 0.1e6)
+    assert exc.value.code == "RANGE_INVALID"
+    with pytest.raises(DomainError) as exc:
+        steam.saturation_table("pressure", 0.1e6, 30e6, 0.001e6)
+    assert exc.value.code == "TABLE_TOO_LARGE"
+    with pytest.raises(DomainError) as exc:
+        steam.saturation_table("pressure", 0.1e6, 30e6, 0.1e6)
+    assert exc.value.code == "STEAM_ABOVE_CRITICAL"
