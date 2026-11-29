@@ -8,7 +8,7 @@ from . import coolprop_rt, dataset, refrigerant
 from .errors import DomainError
 
 APP_NAME = "暖通热力参数查询"
-APP_VERSION = "1.0.0"
+APP_VERSION = "2.1.0"
 
 QUANTITY_LABELS = {
     "pressure": "压力",
