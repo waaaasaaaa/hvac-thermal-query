@@ -12,7 +12,16 @@ fs.mkdirSync(OUT, { recursive: true });
   const browser = await chromium.launch({ headless: true });
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
   const errors = [];
-  page.on('console', (m) => { if (m.type() === 'error') errors.push(`console: ${m.text()}`); });
+  // 故意触发后端 4xx 的错误提示用例，会同步产生一条浏览器 console 网络错误；按预期放行，其余 console 错误仍判失败
+  let expectedNetErrors = 0;
+  page.on('console', (m) => {
+    if (m.type() !== 'error') return;
+    if (expectedNetErrors > 0 && m.text().includes('Failed to load resource')) {
+      expectedNetErrors -= 1;
+      return;
+    }
+    errors.push(`console: ${m.text()}`);
+  });
   page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
 
   const log = (k, v) => console.log(`${k.padEnd(22)} ${v}`);
@@ -158,6 +167,7 @@ fs.mkdirSync(OUT, { recursive: true });
   await page.click('#state-media .seg[data-medium="moist_air"]');
   await page.waitForTimeout(400);
   const tInput = page.locator('#state-fields input').first();
+  expectedNetErrors += 1; // 湿空气 300℃ 必然后端 422（下方断言错误框弹出），console 网络错误属预期
   await tInput.fill('300');
   await page.waitForTimeout(800);
   log('error shown', await page.locator('#state-errors').evaluate((n) => n.classList.contains('show')));
@@ -239,6 +249,93 @@ fs.mkdirSync(OUT, { recursive: true });
   await page.waitForTimeout(200);
   log('lr list rows after del', await page.locator('#lr-list-tbody tr').count());
   log('lr list total after del', (await page.locator('#lr-list-total').innerText()).replace(/\s+/g, ' '));
+
+  // 排气罩（08K106）：选构件类型→介质固定 air→选罩型→v=8→结果卡 Z≈89.9 Pa 量级 + 页码来源→清单加行→截图
+  // 锚点：slot_seam_hood_steel ζ=2.34、v=8 m/s、20℃ 空气缺省 ρ≈1.2041 → Z≈90.16 Pa（ρ=1.2 时为 89.856）
+  await page.click('#lr-fitting .seg[data-fitting="exhaust_hood"]');
+  await page.waitForTimeout(300);
+  log('lr hood seg active', await page.locator('#lr-fitting .seg[data-fitting="exhaust_hood"]').evaluate((n) => n.classList.contains('active')));
+  log('lr medium hidden', await page.locator('#lr-medium-wrap').isHidden());
+  log('lr hood options', await page.locator('#lr-hood option').count());
+  log('lr hood info (未计算)', (await page.locator('#lr-hood-info').innerText()).replace(/\s+/g, ' '));
+  await page.selectOption('#lr-input-mode', 'v');
+  await page.waitForTimeout(200);
+  log('lr hood sec hidden (v 输入无断面)', await page.locator('#lr-hood-shape-wrap').isHidden());
+  await page.selectOption('#lr-hood', 'slot_seam_hood_steel');
+  await page.fill('#lr-v', '8');
+  await page.waitForTimeout(900);
+  log('lr hood info steel (计算后含 ζ)', (await page.locator('#lr-hood-info').innerText()).replace(/\s+/g, ' '));
+  log('lr hood Z', (await page.locator('#lr-results .card').first().innerText()).replace(/\s+/g, ' '));
+  log('lr hood zeta', (await page.locator('#lr-results .card').nth(1).innerText()).replace(/\s+/g, ' '));
+  log('lr hood page card', (await page.locator('#lr-results .card', { hasText: '图集页码' }).first().innerText()).replace(/\s+/g, ' '));
+  log('lr hood source badge', (await page.locator('#lr-results .result-head .badge.src').innerText()).replace(/\s+/g, ' '));
+  log('lr hood source line', (await page.locator('#lr-results .lr-source').innerText()).replace(/\s+/g, ' '));
+  await page.click('#lr-actions button');
+  await page.waitForTimeout(200);
+  log('lr hood list rows', await page.locator('#lr-list-tbody tr').count());
+  log('lr hood list row', (await page.locator('#lr-list-tbody tr').last().innerText()).replace(/\s+/g, ' ').slice(0, 60));
+  await page.screenshot({ path: path.join(OUT, '19-localres-hood.png'), fullPage: true });
+
+  // 排气罩 Q+断面换算（Q=3600 m³/h、round d=400 → v≈7.96 m/s，Z 与 v 直填一致量级）+ 超范围 warnings
+  await page.selectOption('#lr-input-mode', 'q');
+  await page.waitForTimeout(200);
+  log('lr hood sec visible (Q 输入)', await page.locator('#lr-hood-shape-wrap').isVisible());
+  await page.fill('#lr-q', '3600');
+  await page.fill('#lr-hood-d', '400');
+  await page.waitForTimeout(900);
+  log('lr hood qZ', (await page.locator('#lr-results .card').first().innerText()).replace(/\s+/g, ' '));
+  await page.selectOption('#lr-hood', 'slot_seam_hood_plastic');
+  await page.fill('#lr-q', '');
+  await page.selectOption('#lr-input-mode', 'v');
+  await page.fill('#lr-v', '12');
+  await page.waitForTimeout(900);
+  log('lr hood warn', (await page.locator('#lr-results .notice').first().innerText().catch(() => '(无 warnings)')).replace(/\s+/g, ' ').slice(0, 70));
+  await page.screenshot({ path: path.join(OUT, '19b-localres-hood-q.png'), fullPage: true });
+
+  // 附录5 管件（《通风工程》查表）：无参数件（矩形直角弯头·小型叶片，ζ=0.35 目录直读）→ 不渲染参数轴；
+  // 参数件（伞形风帽·进风，h_d0=0.5 → ζ=1.31）→ v=8 → Z≈50.5 Pa，结果卡含 basis/页码/参数/来源
+  await page.click('#lr-fitting .seg[data-fitting="duct_fitting"]');
+  await page.waitForTimeout(300);
+  log('lr df seg active', await page.locator('#lr-fitting .seg[data-fitting="duct_fitting"]').evaluate((n) => n.classList.contains('active')));
+  log('lr df medium hidden', await page.locator('#lr-medium-wrap').isHidden());
+  log('lr df optgroups', await page.locator('#lr-df optgroup').count());
+  log('lr df options', await page.locator('#lr-df option').count());
+  const dfOptionValue = async (text) => page.locator('#lr-df option').evaluateAll(
+    (opts, want) => (opts.find((o) => o.textContent.includes(want)) || {}).value ?? null,
+    text,
+  );
+  const paramlessVal = await dfOptionValue('矩形断面直角弯头（小型叶片）');
+  await page.selectOption('#lr-df', paramlessVal);
+  await page.waitForTimeout(900);
+  log('lr df paramless selects', await page.locator('#lr-df-params select').count());
+  log('lr df paramless info', (await page.locator('#lr-df-info').innerText()).replace(/\s+/g, ' ').slice(0, 70));
+  log('lr df paramless Z', (await page.locator('#lr-results .card').first().innerText()).replace(/\s+/g, ' '));
+  const capVal = await dfOptionValue('伞形风帽（管边尖锐）·进风');
+  await page.selectOption('#lr-df', capVal);
+  await page.waitForTimeout(300);
+  log('lr df param selects', await page.locator('#lr-df-params select').count());
+  log('lr df info (未计算)', (await page.locator('#lr-df-info').innerText()).replace(/\s+/g, ' ').slice(0, 70));
+  await page.selectOption('#lr-input-mode', 'v');
+  await page.fill('#lr-v', '8');
+  await page.waitForTimeout(300);
+  await page.selectOption('#lr-df-params select', '0.5');
+  await page.waitForTimeout(900);
+  log('lr df Z', (await page.locator('#lr-results .card').first().innerText()).replace(/\s+/g, ' '));
+  log('lr df zeta', (await page.locator('#lr-results .card').nth(1).innerText()).replace(/\s+/g, ' '));
+  log('lr df v card', (await page.locator('#lr-results .card').nth(3).innerText()).replace(/\s+/g, ' '));
+  log('lr df param card', (await page.locator('#lr-results .card', { hasText: '参数 h_d0' }).first().innerText()).replace(/\s+/g, ' '));
+  log('lr df fitting card', (await page.locator('#lr-results .card', { hasText: '管件' }).last().innerText()).replace(/\s+/g, ' '));
+  log('lr df basis card', (await page.locator('#lr-results .card', { hasText: '动压基准' }).first().innerText()).replace(/\s+/g, ' ').slice(0, 70));
+  log('lr df page card', (await page.locator('#lr-results .card', { hasText: '附录5 页码' }).first().innerText()).replace(/\s+/g, ' '));
+  log('lr df source badge', (await page.locator('#lr-results .result-head .badge.src').innerText()).replace(/\s+/g, ' '));
+  log('lr df source line', (await page.locator('#lr-results .lr-source').innerText()).replace(/\s+/g, ' '));
+  const dfCards = await page.locator('#lr-results .card').count();
+  if (!dfCards) errors.push('lr duct_fitting: 结果卡片未出现');
+  log('lr df cards', dfCards);
+  await page.click('#lr-actions button');
+  await page.waitForTimeout(200);
+  log('lr df list row', (await page.locator('#lr-list-tbody tr').last().innerText()).replace(/\s+/g, ' ').slice(0, 60));
+  await page.screenshot({ path: path.join(OUT, '20-localres-duct-fitting.png'), fullPage: true });
 
   log('console errors', errors.length);
   for (const e of errors) console.log('  ', e);

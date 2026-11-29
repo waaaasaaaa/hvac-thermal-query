@@ -1,6 +1,10 @@
-"""局部阻力计算器：只做公式层，不录表（突然扩大/缩小、渐扩/渐缩管、自定义构件）。
+"""局部阻力计算器：公式构件（突然扩大/缩小、渐扩/渐缩管、自定义构件）+ 08K106 排气罩 + 附录5 风道管件。
 
-不新建 ζ 数据文件：数值只来自内置推导公式与用户手填（后者标注"用户数据，未核对"）。
+公式构件不录表：数值只来自内置推导公式与用户手填（后者标注"用户数据，未核对"）。
+排气罩（fitting="exhaust_hood"）的 ζ、基准与推荐风速范围取自 core/data/exhaust_hoods.csv（图集 08K106），
+密度按周围空气 air_properties(t_c, p_pa)。
+风道管件（fitting="duct_fitting"）的 ζ 逐行取自 core/data/duct_fittings.csv（《通风工程》附录5 表列值，
+参数轴精确匹配、不插值；medium 固定 air，动压基准以 basis 所指断面为准）。
 全部 SI 单位：m, m/s, m3/s, Pa, kg/m3。连续性 A₁·v₁ = A₂·v₂ = Q，
 局部阻力 Z = ζ·ρ·v²/2，v 为动压基准断面风速。
 """
@@ -9,7 +13,8 @@ from __future__ import annotations
 
 import math
 
-from .errors import require
+from . import dataset
+from .errors import DomainError, require
 from .fluid import air_properties
 from .water_pipe import water_properties
 
@@ -19,12 +24,16 @@ FITTINGS = {
     "gradual_expansion": "渐扩管",
     "gradual_contraction": "渐缩管",
     "custom": "自定义构件",
+    "exhaust_hood": "排气罩（08K106）",
+    "duct_fitting": "风道管件（附录5 查表）",
 }
 SHAPES = {"round", "rect"}
 SECTION_KEYS = {"section1", "section2"}
 DEFAULT_SIGMA = 0.62  # 锐缘缩脉收缩系数经典经验常数
+_PARAM_TOL = 1e-6  # 附录5 参数轴精确匹配容差（不插值）
 
 SOURCE_LOCAL = "公式推导，无查表数据；σ/K/ζ 为用户输入"
+ZETA_SOURCE_DUCT_FITTING = "《通风工程》附录5 表列值"
 NOTE_SIGMA = "缩脉收缩系数 σ：锐缘经典经验常数（默认 0.62），用户可改"
 NOTE_K = "公式形式 = 突扩式 × K，K 按手册按扩张角取值"
 NOTE_USER = "用户数据，未核对"
@@ -62,6 +71,266 @@ def _section(name: str, shape: str, d_m: float | None, a_m: float | None, b_m: f
     }
 
 
+def _solve_hood(
+    hood_id: str | None,
+    medium: str,
+    q_m3s: float | None,
+    v_mps: float | None,
+    shape: str,
+    d_m: float | None,
+    a_m: float | None,
+    b_m: float | None,
+    rho_kgm3: float | None,
+    t_c: float,
+    p_pa: float,
+) -> dict:
+    """排气罩（08K106）：ζ、基准与推荐风速范围取自 exhaust_hoods.csv，Z = ζ·ρ·v²/2。
+
+    v 直接给基准断面风速，或给 q_m3s 由基准断面（round d_m / rect a_m,b_m）换算；
+    ρ 用周围空气 air_properties(t_c, p_pa)，用户指定优先（同 custom 惯例，标注未使用物性模型）。
+    """
+    require(hood_id is not None and str(hood_id).strip() != "", "HOOD_ID_REQUIRED",
+            "exhaust_hood 需给定 hood_id（08K106 排气罩编号，见 GET /api/v1/meta 的 exhaust_hoods）",
+            {"fitting": "exhaust_hood"})
+    require(medium == "air", "MEDIUM_INVALID",
+            "排气罩阻力按周围空气密度计算，medium 应为 air", {"medium": medium, "fitting": "exhaust_hood"})
+    hood_id = str(hood_id).strip()
+    rows = dataset.exhaust_hoods()
+    row = next((r for r in rows if r["hood_id"] == hood_id), None)
+    require(row is not None, "HOOD_UNKNOWN", f"未知排气罩 hood_id：{hood_id}",
+            {"allowed": [r["hood_id"] for r in rows]})
+    require(row["zeta"] is not None, "HOOD_ZETA_MISSING",
+            f"排气罩 {hood_id}（{row['name']}）在 08K106 第 {row['page']} 页未录入局部阻力系数 ζ，"
+            f"无法按 Z = ζ·ρ·v²/2 计算（{row['basis']}）；如已知压损可改用 custom 构件手填",
+            {"hood_id": hood_id, "page": row["page"], "basis": row["basis"], "note": row["note"]})
+
+    # 风量 / 基准断面风速：恰好一个（同现有公式构件口径）
+    require((q_m3s is None) != (v_mps is None), "INPUT_PAIR_REQUIRED",
+            "请给定风量 q_m3s 或基准断面风速 v_mps 中的恰好一个")
+    warnings: list[str] = []
+    sec = None
+    if q_m3s is not None:
+        require(q_m3s > 0, "FLOW_NONPOSITIVE", "流量必须大于 0", {"q_m3s": q_m3s})
+        sec = _section("基准断面", shape, d_m, a_m, b_m)
+        v = q_m3s / sec["area_m2"]
+        sec = {**sec, "v_mps": v}
+        q = q_m3s
+    else:
+        require(v_mps > 0, "VELOCITY_NONPOSITIVE", "基准断面风速必须大于 0", {"v_mps": v_mps})
+        v = v_mps
+        q = None
+
+    vmin, vmax = row["v_basis_min_mps"], row["v_basis_max_mps"]
+    if vmin is not None and v < vmin:
+        warnings.append(f"基准断面风速 v = {v:g} m/s 低于 08K106 推荐下限 {vmin:g} m/s（{row['basis']}），仅提示")
+    if vmax is not None and v > vmax:
+        warnings.append(f"基准断面风速 v = {v:g} m/s 超出 08K106 推荐上限 {vmax:g} m/s（{row['basis']}），仅提示")
+
+    if rho_kgm3 is not None:
+        require(rho_kgm3 > 0, "RHO_NONPOSITIVE", "密度必须大于 0", {"rho_kgm3": rho_kgm3})
+        rho, rho_source = rho_kgm3, "用户指定"
+        warnings.append("密度为用户指定值，未使用介质物性模型")
+    else:
+        rho, rho_source = air_properties(t_c, p_pa)["rho_kgm3"], "core.fluid.air_properties（理想气体）"
+
+    zeta = row["zeta"]
+    dynamic = rho * v * v / 2.0
+    return {
+        "fitting": "exhaust_hood",
+        "fitting_label": FITTINGS["exhaust_hood"],
+        "medium": "air",
+        "hood_id": hood_id,
+        "category": row["category"],
+        "name": row["name"],
+        "spec": row["spec"],
+        "basis": row["basis"],
+        "page": row["page"],
+        "q_m3s": q,
+        "section": sec,
+        "v_mps": v,
+        "v_basis_min_mps": vmin,
+        "v_basis_max_mps": vmax,
+        "fluid": {"medium": "air", "rho_kgm3": rho, "rho_source": rho_source, "t_c": t_c, "p_pa": p_pa},
+        "dynamic_pressure_pa": dynamic,
+        "zeta": zeta,
+        "loss_pa": zeta * dynamic,
+        "formula": f"ζ = {zeta:g}（{row['basis']}，08K106 数据）；Z = ζ·ρ·v²/2，v 为基准断面风速",
+        "warnings": warnings,
+        "source": f"08K106《工业通风排气罩》第 {row['page']} 页",
+    }
+
+
+def _duct_axis_text(allowed: list[float], labels: list[str]) -> str:
+    """参数轴允许值文案：数值轴列出允许值；纯标签列（∞ / 范围值）说明仅可人工查表。"""
+    parts = []
+    if allowed:
+        parts.append("允许值 " + "、".join(f"{a:g}" for a in allowed))
+    if labels:
+        parts.append("标签列 " + "、".join(labels) + " 仅可人工查表")
+    return "；".join(parts) if parts else "该轴无表列值"
+
+
+def _solve_duct_fitting(
+    fitting_id: str | None,
+    fitting_spec: str | None,
+    fitting_params: dict[str, float] | None,
+    medium: str,
+    q_m3s: float | None,
+    v_mps: float | None,
+    shape: str,
+    d_m: float | None,
+    a_m: float | None,
+    b_m: float | None,
+    rho_kgm3: float | None,
+    t_c: float,
+    p_pa: float,
+) -> dict:
+    """风道管件（《通风工程》附录5 查表）：ζ 取表列值，参数轴精确匹配不插值，Z = ζ·ρ·v²/2。
+
+    v 直接给基准断面风速，或给 q_m3s 由基准断面（round d_m / rect a_m,b_m）换算；
+    ζ 的动压基准断面以 basis 为准（图中标注 / 按下标推断 / 原文未注明三档，见 CSV basis 列）；
+    ρ 用周围空气 air_properties(t_c, p_pa)，用户指定优先（同 exhaust_hood 惯例）。
+    """
+    require(fitting_id is not None and str(fitting_id).strip() != "", "DUCT_FITTING_ID_REQUIRED",
+            "duct_fitting 需给定 fitting_id（附录5 风道管件编号，见 GET /api/v1/meta 的 duct_fittings）",
+            {"fitting": "duct_fitting"})
+    require(medium == "air", "MEDIUM_INVALID",
+            "风道管件 ζ 按周围空气密度查表计算，medium 应为 air", {"medium": medium, "fitting": "duct_fitting"})
+    fitting_id = str(fitting_id).strip()
+    rows = dataset.duct_fittings()
+    row = next((r for r in rows if r["fitting_id"] == fitting_id), None)
+    require(row is not None, "DUCT_FITTING_UNKNOWN", f"未知风道管件 fitting_id：{fitting_id}",
+            {"allowed": list(dict.fromkeys(r["fitting_id"] for r in rows))})
+
+    # 规格轴：多规格条目（进风/排风、圆形/矩形、No1/No2 等）必须显式给 fitting_spec，null 仅匹配无规格行
+    id_rows = [r for r in rows if r["fitting_id"] == fitting_id]
+    specs = list(dict.fromkeys(r["spec"] for r in id_rows))
+    spec_options = [s for s in specs if s]
+    if fitting_spec is None:
+        require(not spec_options, "DUCT_FITTING_PARAM_MISSING",
+                f"管件 {fitting_id} 有多个规格，需给定 fitting_spec（可选值：{' / '.join(spec_options)}）",
+                {"fitting_id": fitting_id, "spec_allowed": spec_options})
+        spec = ""
+    else:
+        spec = str(fitting_spec).strip()
+        require(spec in specs, "DUCT_FITTING_PARAM_UNKNOWN",
+                f"管件 {fitting_id} 无规格 {spec}（可选值：{' / '.join(spec_options)}）",
+                {"fitting_id": fitting_id, "spec": spec, "spec_allowed": spec_options})
+    group = [r for r in id_rows if r["spec"] == spec]
+
+    # 参数轴：组内轴名/轴序一致（dataset.validate() 断言）；允许值 = 该轴的有限 float 表列值
+    axes: list[str] = []
+    for r in group:
+        for pname, _ in r["params"]:
+            if pname not in axes:
+                axes.append(pname)
+    allowed_by_axis: dict[str, list[float]] = {}
+    labels_by_axis: dict[str, list[str]] = {}
+    for r in group:
+        for pname, v in r["params"]:
+            if isinstance(v, float):
+                bucket = allowed_by_axis.setdefault(pname, [])
+                if v not in bucket:
+                    bucket.append(v)
+            elif isinstance(v, str):
+                bucket = labels_by_axis.setdefault(pname, [])
+                if v not in bucket:
+                    bucket.append(v)
+    for bucket in allowed_by_axis.values():
+        bucket.sort()
+    user_values: dict[str, float] = dict(fitting_params or {})
+    extra_params = [k for k in user_values if k not in axes]
+
+    # 参数逐一精确匹配（容差 1e-6）：缺轴 / 轴外值 / 组合不存在（原文"—"格）分别报错，不插值
+    for name in axes:
+        if name not in user_values:
+            raise DomainError(
+                "DUCT_FITTING_PARAM_MISSING",
+                f"管件 {fitting_id}（{row['name']}）需给定参数 {name}（{_duct_axis_text(allowed_by_axis.get(name, []), labels_by_axis.get(name, []))}）",
+                {"fitting_id": fitting_id, "required": {a: allowed_by_axis.get(a, []) for a in axes}},
+            )
+    for name in axes:
+        value = user_values[name]
+        allowed = allowed_by_axis.get(name, [])
+        if not any(abs(value - a) <= _PARAM_TOL for a in allowed):
+            detail = {"fitting_id": fitting_id, "param": name, "value": value, "allowed": allowed}
+            if name in labels_by_axis:
+                detail["labels"] = labels_by_axis[name]
+            raise DomainError(
+                "DUCT_FITTING_PARAM_UNKNOWN",
+                f"参数 {name}={value:g} 不在《通风工程》附录5 表列值中"
+                f"（{_duct_axis_text(allowed, labels_by_axis.get(name, []))}）",
+                detail,
+            )
+    hit = next(
+        (r for r in group if all(
+            isinstance(v, float) and abs(user_values[name] - v) <= _PARAM_TOL
+            for name, v in r["params"]
+        )),
+        None,
+    )
+    require(hit is not None, "DUCT_FITTING_PARAM_UNKNOWN",
+            f"管件 {fitting_id} 附录5 表中无该参数组合（原文对应格为“—”或未印数值），不插值",
+            {"fitting_id": fitting_id,
+             "params": {a: user_values[a] for a in axes},
+             "allowed": {a: allowed_by_axis.get(a, []) for a in axes}})
+    zeta = hit["zeta"]
+    require(zeta is not None, "DUCT_FITTING_ZETA_MISSING",
+            f"管件 {fitting_id}（{hit['name']}）在《通风工程》附录5 第 {hit['page']} 页未给局部阻力系数 ζ"
+            f"（{hit['basis']}）；原文未给 ζ 仅可人工查图，如已知 ζ 可改用 custom 构件手填",
+            {"fitting_id": fitting_id, "page": hit["page"], "basis": hit["basis"], "note": hit["note"]})
+
+    # 风量 / 基准断面风速：恰好一个（同 exhaust_hood 口径）
+    require((q_m3s is None) != (v_mps is None), "INPUT_PAIR_REQUIRED",
+            "请给定风量 q_m3s 或基准断面风速 v_mps 中的恰好一个")
+    warnings: list[str] = []
+    if extra_params:
+        warnings.append(f"参数 {', '.join(extra_params)} 不属于该管件参数轴，本次输入已忽略")
+    sec = None
+    if q_m3s is not None:
+        require(q_m3s > 0, "FLOW_NONPOSITIVE", "流量必须大于 0", {"q_m3s": q_m3s})
+        sec = _section("基准断面", shape, d_m, a_m, b_m)
+        v = q_m3s / sec["area_m2"]
+        sec = {**sec, "v_mps": v}
+        q = q_m3s
+    else:
+        require(v_mps > 0, "VELOCITY_NONPOSITIVE", "基准断面风速必须大于 0", {"v_mps": v_mps})
+        v = v_mps
+        q = None
+
+    if rho_kgm3 is not None:
+        require(rho_kgm3 > 0, "RHO_NONPOSITIVE", "密度必须大于 0", {"rho_kgm3": rho_kgm3})
+        rho, rho_source = rho_kgm3, "用户指定"
+        warnings.append("密度为用户指定值，未使用介质物性模型")
+    else:
+        rho, rho_source = air_properties(t_c, p_pa)["rho_kgm3"], "core.fluid.air_properties（理想气体）"
+
+    dynamic = rho * v * v / 2.0
+    return {
+        "fitting": "duct_fitting",
+        "fitting_label": FITTINGS["duct_fitting"],
+        "medium": "air",
+        "fitting_id": fitting_id,
+        "category": hit["category"],
+        "name": hit["name"],
+        "spec": hit["spec"] or None,
+        "basis": hit["basis"],
+        "page": hit["page"],
+        "params": {name: {"user": user_values[name], "table": table_v} for name, table_v in hit["params"]},
+        "q_m3s": q,
+        "section": sec,
+        "v_mps": v,
+        "fluid": {"medium": "air", "rho_kgm3": rho, "rho_source": rho_source, "t_c": t_c, "p_pa": p_pa},
+        "dynamic_pressure_pa": dynamic,
+        "zeta": zeta,
+        "zeta_source": ZETA_SOURCE_DUCT_FITTING,
+        "loss_pa": zeta * dynamic,
+        "formula": f"ζ = {zeta:g}（{hit['basis']}）；Z = ζ·ρ·v²/2，v 即 basis 所指断面的基准速度（附录5 表列值，不插值）",
+        "warnings": warnings,
+        "source": f"《通风工程》（王汉青）附录5 第 {hit['page']} 页",
+    }
+
+
 def solve(
     fitting: str,
     medium: str = "air",
@@ -83,15 +352,31 @@ def solve(
     rho_kgm3: float | None = None,
     t_c: float = 20.0,
     p_pa: float = 101325.0,
+    hood_id: str | None = None,
+    shape: str = "round",
+    d_m: float | None = None,
+    a_m: float | None = None,
+    b_m: float | None = None,
+    fitting_id: str | None = None,
+    fitting_spec: str | None = None,
+    fitting_params: dict[str, float] | None = None,
 ) -> dict:
     """局部阻力：ζ 按内置公式或用户手填，Z = ζ·ρ·v²/2（v 为动压基准断面风速）。
 
     输入模式参考 duct_friction：给 q_m3s 由基准断面算 v，或直接给基准断面风速
     v_mps 反推 Q。基准断面：扩类为断面1（上游小断面），缩类为断面2（下游小断面），
     custom 由用户经 ref_section 选择。
+    exhaust_hood：ζ 等取自 08K106 排气罩数据（hood_id 必填），断面几何用 shape/d_m/a_m/b_m。
+    duct_fitting：ζ 取自《通风工程》附录5 表列值（fitting_id 必填；多规格条目需 fitting_spec；
+    参数经 fitting_params 精确匹配，不插值），断面几何同 exhaust_hood。
     """
     require(fitting in FITTINGS, "FITTING_INVALID", f"构件类型应为 {' / '.join(FITTINGS)}", {"fitting": fitting})
     require(medium in {"air", "water"}, "MEDIUM_INVALID", "介质应为 air 或 water", {"medium": medium})
+    if fitting == "exhaust_hood":
+        return _solve_hood(hood_id, medium, q_m3s, v_mps, shape, d_m, a_m, b_m, rho_kgm3, t_c, p_pa)
+    if fitting == "duct_fitting":
+        return _solve_duct_fitting(fitting_id, fitting_spec, fitting_params, medium, q_m3s, v_mps,
+                                   shape, d_m, a_m, b_m, rho_kgm3, t_c, p_pa)
     s1 = _section("断面1", shape1, d1_m, a1_m, b1_m)
     s2 = _section("断面2", shape2, d2_m, a2_m, b2_m)
     a1, a2 = s1["area_m2"], s2["area_m2"]

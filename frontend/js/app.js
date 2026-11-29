@@ -823,10 +823,47 @@ function initLocalResPanel() {
   fillUnits($('#lr-s2-d-unit'), 'length');
   fillUnits($('#lr-s2-a-unit'), 'length');
   fillUnits($('#lr-s2-b-unit'), 'length');
+  fillUnits($('#lr-hood-d-unit'), 'length');
+  fillUnits($('#lr-hood-a-unit'), 'length');
+  fillUnits($('#lr-hood-b-unit'), 'length');
   fillUnits($('#lr-t-unit'), 'temperature');
   fillUnits($('#lr-p-unit'), 'pressure');
   $('#lr-t').value = '20';
   $('#lr-p').value = String(U.fromSI(META.defaults.p_atm_pa, 'pressure', $('#lr-p-unit').value));
+
+  // 排气罩（08K106）：目录取自 /meta 的 exhaust_hoods，前端不硬编码数据
+  const hoodRows = META.exhaust_hoods || [];
+  const hoodSelect = $('#lr-hood');
+  for (const r of hoodRows) {
+    const o = el('option', null, [r.category, r.name, r.spec].filter(Boolean).join('·'));
+    o.value = r.hood_id;
+    o.title = r.basis;
+    hoodSelect.append(o);
+  }
+
+  // 附录5 管件（《通风工程》）：目录取自 /meta 的 duct_fittings，前端不硬编码数据。
+  // 目录按 (fitting_id, spec) 聚合，fitting_id 不唯一，选项值存目录行下标；按 category 分组 optgroup
+  const dfRows = META.duct_fittings || [];
+  const dfSelect = $('#lr-df');
+  {
+    const groups = new Map();
+    for (let i = 0; i < dfRows.length; i++) {
+      const r = dfRows[i];
+      if (!groups.has(r.category)) groups.set(r.category, []);
+      groups.get(r.category).push({ i, r });
+    }
+    for (const [category, items] of groups) {
+      const og = document.createElement('optgroup');
+      og.label = category;
+      for (const { i, r } of items) {
+        const o = el('option', null, [r.name, r.spec].filter(Boolean).join('·'));
+        o.value = String(i);
+        o.title = r.basis;
+        og.append(o);
+      }
+      dfSelect.append(og);
+    }
+  }
 
   const list = []; // 清单仅存会话内，不持久化
   let last = null;
@@ -845,23 +882,156 @@ function initLocalResPanel() {
     $('#lr-zeta-wrap').hidden = !custom;
     $('#lr-source-wrap').hidden = !custom;
     $('#lr-ref-wrap').hidden = !custom;
+    const hood = fitting === 'exhaust_hood';
+    const duct = fitting === 'duct_fitting';
+    $('#lr-hood-wrap').hidden = !hood;
+    $('#lr-df-wrap').hidden = !duct;
+    $('#lr-medium-wrap').hidden = hood || duct; // 排气罩/附录5 管件均按周围空气密度计算，介质固定 air
+    if (hood || duct) $('#lr-medium').value = 'air';
+    syncSections();
+    syncHoodFields();
+    syncDfParams();
+    syncDfInfo();
+  }
+
+  // 公式构件的断面1/断面2 字段：矩形显 a/b、圆显 d；排气罩/附录5 管件不用双断面，整体隐藏
+  function syncSections() {
+    const tabled = ['exhaust_hood', 'duct_fitting'].includes($('#lr-fitting .seg.active')?.dataset.fitting);
+    for (const s of ['s1', 's2']) {
+      const rect = $(`#lr-${s}-shape`).value === 'rect';
+      $(`#lr-${s}-shape-wrap`).hidden = tabled;
+      $(`#lr-${s}-d-wrap`).hidden = tabled || rect;
+      $(`#lr-${s}-a-wrap`).hidden = tabled || !rect;
+      $(`#lr-${s}-b-wrap`).hidden = tabled || !rect;
+    }
   }
   syncFitting('sudden_expansion');
 
   for (const s of ['s1', 's2']) {
-    $(`#lr-${s}-shape`).addEventListener('change', () => {
-      const rect = $(`#lr-${s}-shape`).value === 'rect';
-      $(`#lr-${s}-d-wrap`).hidden = rect;
-      $(`#lr-${s}-a-wrap`).hidden = !rect;
-      $(`#lr-${s}-b-wrap`).hidden = !rect;
-    });
+    $(`#lr-${s}-shape`).addEventListener('change', syncSections);
   }
 
   $('#lr-input-mode').addEventListener('change', () => {
     const byQ = $('#lr-input-mode').value === 'q';
     $('#lr-q-wrap').hidden = !byQ;
     $('#lr-v-wrap').hidden = byQ;
+    syncHoodFields();
   });
+
+  $('#lr-hood-shape').addEventListener('change', syncHoodFields);
+  $('#lr-hood').addEventListener('change', syncHoodInfo);
+  dfSelect.addEventListener('change', () => { syncDfParams(); syncDfInfo(); });
+
+  /* 排气罩/附录5 管件共用基准断面字段：v 直填（无需断面，响应 section=null）；Q 输入须给基准断面（round d / rect a,b）换算 */
+  function syncHoodFields() {
+    const fitting = $('#lr-fitting .seg.active')?.dataset.fitting;
+    const tabled = fitting === 'exhaust_hood' || fitting === 'duct_fitting';
+    const byQ = $('#lr-input-mode').value === 'q';
+    const needSec = tabled && byQ;
+    const rect = $('#lr-hood-shape').value === 'rect';
+    $('#lr-hood-shape-wrap').hidden = !needSec;
+    $('#lr-hood-d-wrap').hidden = !needSec || rect;
+    $('#lr-hood-a-wrap').hidden = !needSec || !rect;
+    $('#lr-hood-b-wrap').hidden = !needSec || !rect;
+    $('#lr-hood-info').hidden = fitting !== 'exhaust_hood';
+    $('#lr-df-info').hidden = fitting !== 'duct_fitting';
+    syncHoodInfo();
+    syncDfInfo();
+  }
+
+  // 只读信息行：所选罩的 ζ、动压基准、图集页码与推荐风速范围（min/max 独立，兼容单边界行）。
+  // ζ 不在 /meta 目录 9 字段内（后端口径），只能取自 solve 响应或 HOOD_ZETA_MISSING 错误，前端不硬编码。
+  let hoodZetaInfo = null; // { hoodId, zeta } 或 { hoodId, missing: true }
+
+  function syncHoodInfo() {
+    const info = $('#lr-hood-info');
+    const r = hoodRow();
+    if (!r || $('#lr-fitting .seg.active')?.dataset.fitting !== 'exhaust_hood') {
+      info.hidden = true;
+      info.innerHTML = '';
+      return;
+    }
+    const parts = [];
+    if (hoodZetaInfo && hoodZetaInfo.hoodId === r.hood_id) {
+      parts.push(hoodZetaInfo.missing ? 'ζ 原文未录入（不可按 ζ 公式计算）' : `ζ ${fmtNumber(hoodZetaInfo.zeta)}`);
+    } else {
+      parts.push('ζ 待计算');
+    }
+    parts.push(`动压基准：${r.basis}`);
+    parts.push(`图集页码：08K106 第 ${r.page} 页`);
+    if (r.v_basis_min_mps !== null && r.v_basis_max_mps !== null) {
+      parts.push(`推荐风速 ${fmtNumber(r.v_basis_min_mps)}~${fmtNumber(r.v_basis_max_mps)} m/s`);
+    } else if (r.v_basis_min_mps !== null) {
+      parts.push(`推荐风速 ≥ ${fmtNumber(r.v_basis_min_mps)} m/s`);
+    } else if (r.v_basis_max_mps !== null) {
+      parts.push(`推荐风速 ≤ ${fmtNumber(r.v_basis_max_mps)} m/s`);
+    }
+    info.textContent = parts.join(' · ');
+    info.hidden = false;
+  }
+
+  function hoodRow() {
+    return hoodRows.find((r) => r.hood_id === hoodSelect.value) || null;
+  }
+
+  /* 附录5 管件：目录行、参数轴 select 渲染与只读信息行（口径同排气罩，前端不硬编码数据） */
+  function dfRow() {
+    return dfSelect.value === '' ? null : (dfRows[Number(dfSelect.value)] || null);
+  }
+
+  // 参数轴每轴一个 select：选项取目录 params.values（升序浮点在前），显示原始数值；
+  // ∞ / 区间等标签串仅展示、不可查询（后端只收 float，不插值），渲染为禁用项
+  function syncDfParams() {
+    const box = $('#lr-df-params');
+    const r = dfRow();
+    const axes = r ? r.params : [];
+    box.hidden = $('#lr-fitting .seg.active')?.dataset.fitting !== 'duct_fitting' || axes.length === 0;
+    box.innerHTML = '';
+    for (const axis of axes) {
+      const label = el('label', 'field');
+      label.append(el('span', null, `参数 ${axis.name}`));
+      const sel = el('select');
+      sel.dataset.axis = axis.name;
+      for (const v of axis.values) {
+        const o = el('option', null, String(v));
+        o.value = String(v);
+        if (typeof v !== 'number') {
+          o.disabled = true;
+          o.title = '原文为 ∞ / 区间等标签，仅展示、不可查询';
+        }
+        sel.append(o);
+      }
+      label.append(sel);
+      box.append(label);
+    }
+  }
+
+  // 只读信息行：ζ（无参数件直接取目录；参数件取 solve 响应或 DUCT_FITTING_ZETA_MISSING，前端不硬编码）、
+  // 动压基准（basis）、附录5 页码
+  let dfZetaInfo = null; // { key, zeta } 或 { key, missing: true }
+
+  function syncDfInfo() {
+    const info = $('#lr-df-info');
+    const r = dfRow();
+    if (!r || $('#lr-fitting .seg.active')?.dataset.fitting !== 'duct_fitting') {
+      info.hidden = true;
+      info.innerHTML = '';
+      return;
+    }
+    const axes = r.params || [];
+    const parts = [];
+    if (axes.length === 0) {
+      parts.push(r.zeta === null ? 'ζ 未录入（仅可人工查图）' : `ζ ${fmtNumber(r.zeta)}`);
+    } else if (dfZetaInfo && dfZetaInfo.key === dfSelect.value) {
+      parts.push(dfZetaInfo.missing ? 'ζ 未录入（仅可人工查图）' : `ζ ${fmtNumber(dfZetaInfo.zeta)}`);
+    } else {
+      parts.push('ζ 待计算');
+    }
+    parts.push(`动压基准：${r.basis}`);
+    parts.push(`附录5 页码：第 ${r.page} 页`);
+    info.textContent = parts.join(' · ');
+    info.hidden = false;
+  }
 
   function numValue(id, unitId, quantity) {
     const input = $(id);
@@ -891,6 +1061,8 @@ function initLocalResPanel() {
 
   async function refresh() {
     const fitting = $('#lr-fitting .seg.active')?.dataset.fitting || 'sudden_expansion';
+    if (fitting === 'exhaust_hood') return refreshHood();
+    if (fitting === 'duct_fitting') return refreshDuct();
     const shape1 = $('#lr-s1-shape').value;
     const shape2 = $('#lr-s2-shape').value;
     const d1 = numValue('#lr-s1-d', '#lr-s1-d-unit', 'length');
@@ -974,6 +1146,174 @@ function initLocalResPanel() {
     });
   }
 
+  /* 排气罩（08K106）：ζ/基准/页码来自图集目录行，medium 固定 air，来源标注“图集数据，08K106” */
+  async function refreshHood() {
+    const hoodId = hoodSelect.value;
+    if (!hoodId) return clearOut();
+    const byQ = $('#lr-input-mode').value === 'q';
+    const q = byQ ? numValue('#lr-q', '#lr-q-unit', 'flow_volume') : null;
+    const v = byQ ? null : numValue('#lr-v', '#lr-v-unit', 'velocity');
+    if ((q === null) === (v === null)) return clearOut(); // 恰好一个，与后端口径一致
+    let shape;
+    let d;
+    let a;
+    let b;
+    if (byQ) {
+      shape = $('#lr-hood-shape').value;
+      d = shape === 'round' ? numValue('#lr-hood-d', '#lr-hood-d-unit', 'length') : null;
+      a = shape === 'rect' ? numValue('#lr-hood-a', '#lr-hood-a-unit', 'length') : null;
+      b = shape === 'rect' ? numValue('#lr-hood-b', '#lr-hood-b-unit', 'length') : null;
+      if ((shape === 'round' && d === null) || (shape === 'rect' && (a === null || b === null))) return clearOut();
+    }
+    const t = numValue('#lr-t', '#lr-t-unit', 'temperature');
+    const p = numValue('#lr-p', '#lr-p-unit', 'pressure');
+    try {
+      const res = await api.post('/localresistance/solve', {
+        fitting: 'exhaust_hood',
+        medium: 'air',
+        hood_id: hoodId,
+        shape: byQ ? shape : undefined,
+        d_m: byQ ? (d ?? undefined) : undefined,
+        a_m: byQ ? (a ?? undefined) : undefined,
+        b_m: byQ ? (b ?? undefined) : undefined,
+        q_m3s: q ?? undefined,
+        v_mps: v ?? undefined,
+        t_k: t === null ? undefined : t,
+        p_pa: p === null ? undefined : p,
+      });
+      clearError(errors);
+      last = res;
+      hoodZetaInfo = { hoodId, zeta: res.zeta };
+      syncHoodInfo();
+      renderHood(res);
+    } catch (err) {
+      last = null;
+      if (err.code === 'HOOD_ZETA_MISSING') {
+        hoodZetaInfo = { hoodId, missing: true };
+        syncHoodInfo();
+      }
+      showError(errors, err);
+    }
+  }
+
+  function renderHood(res) {
+    const items = [
+      { label: '局部阻力 Z', v: res.loss_pa, unit: 'Pa', emphasis: true },
+      { label: '阻力系数 ζ', v: res.zeta, unit: '-', emphasis: true },
+      { label: '动压 ρv²/2', v: res.dynamic_pressure_pa, unit: 'Pa' },
+      { label: '基准断面风速 v', v: res.v_mps, quantity: 'velocity', emphasis: true },
+      { label: '流量 Q', v: res.q_m3s, quantity: 'flow_volume' },
+      { label: '密度 ρ', v: res.fluid.rho_kgm3, quantity: 'density' },
+      { label: '推荐风速下限', v: res.v_basis_min_mps, quantity: 'velocity' },
+      { label: '推荐风速上限', v: res.v_basis_max_mps, quantity: 'velocity' },
+      { label: '罩型', text: [res.category, res.name, res.spec].filter(Boolean).join('·') },
+      { label: '动压基准', text: res.basis },
+      { label: '图集页码', text: `08K106 第 ${res.page} 页` },
+    ];
+    renderResult(results, {
+      mediumLabel: '空气',
+      phase: res.fitting_label,
+      source: res.source, // “08K106《工业通风排气罩》第 X 页”
+      warnings: res.warnings || [],
+      items,
+    });
+    results.append(el('div', 'lr-formula', res.formula));
+    results.append(el('div', 'lr-source', `来源：${res.source} · 图集数据，08K106`));
+    setExport(exportBar, {
+      title: `局部阻力（${res.fitting_label}）`,
+      rows: [...baseRows(items), ['公式', res.formula, ''], ['来源', `${res.source} · 图集数据，08K106`, '']],
+    });
+  }
+
+  /* 附录5 管件（《通风工程》）：ζ/基准/页码取自附录5 表列值目录，medium 固定 air，
+     提交 fitting_id（+ 多规格条目的 fitting_spec）与 fitting_params，参数精确匹配不插值 */
+  async function refreshDuct() {
+    const r = dfRow();
+    if (!r) return clearOut();
+    const byQ = $('#lr-input-mode').value === 'q';
+    const q = byQ ? numValue('#lr-q', '#lr-q-unit', 'flow_volume') : null;
+    const v = byQ ? null : numValue('#lr-v', '#lr-v-unit', 'velocity');
+    if ((q === null) === (v === null)) return clearOut(); // 恰好一个，与后端口径一致
+    let shape;
+    let d;
+    let a;
+    let b;
+    if (byQ) {
+      shape = $('#lr-hood-shape').value;
+      d = shape === 'round' ? numValue('#lr-hood-d', '#lr-hood-d-unit', 'length') : null;
+      a = shape === 'rect' ? numValue('#lr-hood-a', '#lr-hood-a-unit', 'length') : null;
+      b = shape === 'rect' ? numValue('#lr-hood-b', '#lr-hood-b-unit', 'length') : null;
+      if ((shape === 'round' && d === null) || (shape === 'rect' && (a === null || b === null))) return clearOut();
+    }
+    const fittingParams = {};
+    for (const sel of $$('#lr-df-params select')) {
+      const num = Number(sel.value);
+      if (!Number.isFinite(num)) return clearOut(); // ∞ / 区间标签仅展示，不可查询
+      fittingParams[sel.dataset.axis] = num;
+    }
+    const hasParams = (r.params || []).length > 0;
+    if (hasParams && Object.keys(fittingParams).length !== r.params.length) return clearOut();
+    const t = numValue('#lr-t', '#lr-t-unit', 'temperature');
+    const p = numValue('#lr-p', '#lr-p-unit', 'pressure');
+    try {
+      const res = await api.post('/localresistance/solve', {
+        fitting: 'duct_fitting',
+        medium: 'air',
+        fitting_id: r.fitting_id,
+        fitting_spec: r.spec || undefined, // 多规格条目（进风/排风、No1/No2 等）后端必填
+        fitting_params: hasParams ? fittingParams : undefined,
+        shape: byQ ? shape : undefined,
+        d_m: byQ ? (d ?? undefined) : undefined,
+        a_m: byQ ? (a ?? undefined) : undefined,
+        b_m: byQ ? (b ?? undefined) : undefined,
+        q_m3s: q ?? undefined,
+        v_mps: v ?? undefined,
+        t_k: t === null ? undefined : t,
+        p_pa: p === null ? undefined : p,
+      });
+      clearError(errors);
+      last = res;
+      dfZetaInfo = { key: dfSelect.value, zeta: res.zeta };
+      syncDfInfo();
+      renderDuct(res);
+    } catch (err) {
+      last = null;
+      if (err.code === 'DUCT_FITTING_ZETA_MISSING') {
+        dfZetaInfo = { key: dfSelect.value, missing: true };
+        syncDfInfo();
+      }
+      showError(errors, err);
+    }
+  }
+
+  function renderDuct(res) {
+    const items = [
+      { label: '局部阻力 Z', v: res.loss_pa, unit: 'Pa', emphasis: true },
+      { label: '阻力系数 ζ', v: res.zeta, unit: '-', emphasis: true },
+      { label: '动压 ρv²/2', v: res.dynamic_pressure_pa, unit: 'Pa' },
+      { label: '基准断面风速 v', v: res.v_mps, quantity: 'velocity', emphasis: true },
+      { label: '流量 Q', v: res.q_m3s, quantity: 'flow_volume' },
+      { label: '密度 ρ', v: res.fluid.rho_kgm3, quantity: 'density' },
+      ...Object.entries(res.params || {}).map(([name, pv]) => ({ label: `参数 ${name}`, v: pv.user, unit: '-' })),
+      { label: '管件', text: [res.category, res.name, res.spec].filter(Boolean).join('·') },
+      { label: '动压基准', text: res.basis },
+      { label: '附录5 页码', text: `《通风工程》附录5 第 ${res.page} 页` },
+    ];
+    renderResult(results, {
+      mediumLabel: '空气',
+      phase: res.fitting_label,
+      source: res.source, // “《通风工程》（王汉青）附录5 第 X 页”
+      warnings: res.warnings || [],
+      items,
+    });
+    results.append(el('div', 'lr-formula', res.formula));
+    results.append(el('div', 'lr-source', `来源：${res.source} · ζ 来源：${res.zeta_source}`));
+    setExport(exportBar, {
+      title: `局部阻力（${res.fitting_label}）`,
+      rows: [...baseRows(items), ['公式', res.formula, ''], ['来源', `${res.source} · ζ 来源：${res.zeta_source}`, '']],
+    });
+  }
+
   const addBtn = el('button', 'btn', '加入清单');
   addBtn.type = 'button';
   addBtn.title = '把当前计算结果累加到底部清单（仅累加 ΔP）';
@@ -983,9 +1323,14 @@ function initLocalResPanel() {
       return;
     }
     list.push({
-      label: last.fitting_label,
+      label: last.fitting === 'exhaust_hood'
+        ? `排气罩·${[last.name, last.spec].filter(Boolean).join('·')}`
+        : last.fitting === 'duct_fitting'
+          ? `附录5管件·${[last.name, last.spec].filter(Boolean).join('·')}`
+          : last.fitting_label,
       zeta: last.zeta,
-      ref: last.ref_description,
+      ref: last.ref_description
+        || ((last.fitting === 'exhaust_hood' || last.fitting === 'duct_fitting') ? `基准断面（${last.basis}）` : ''),
       loss_pa: last.loss_pa,
     });
     renderList();

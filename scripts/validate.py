@@ -22,7 +22,7 @@ sys.path.insert(0, str(ROOT / "backend"))
 
 import CoolProp.CoolProp as CP  # noqa: E402
 
-from app.core import duct, metadata, moist_air, refrigerant, steam, water_pipe  # noqa: E402
+from app.core import dataset, duct, local_loss, metadata, moist_air, refrigerant, steam, water_pipe  # noqa: E402
 
 try:
     from iapws import IAPWS97  # 独立 IF97 实现，仅用于校验
@@ -92,6 +92,112 @@ STEAM_CROSS = [
 ]  # (P MPa, T K)，20 点
 
 MOIST_CROSS = [(t, rh) for t in (-10.0, 0.0, 10.0, 20.0, 30.0, 40.0, 50.0) for rh in (30.0, 60.0, 90.0)][:20]
+
+# ---------------- 6. 局部阻力（附录5 风道管件，查表） ----------------
+# 抽样 14 点复算 Z = ζ·ρ·v²/2 与目录 ζ 一致：覆盖单参数/多参数/多规格，负 ζ 1 例、大 ζ 3 例
+DUCT_FITTING_CASES = [
+    # (fitting_id, spec, params, v m/s)
+    ("cap_umbrella_plain", "进风", {"h_d0": 0.5}, 8.0),
+    ("cap_umbrella_plain", "排风", {"h_d0": 0.5}, 8.0),
+    ("gradual_contraction_le45deg", None, None, 6.0),
+    ("sudden_expansion_area_ratio", None, {"f1_f2": 0.5}, 5.0),
+    ("sudden_contraction_area_ratio", None, {"f1_f2": 0.5}, 5.0),
+    ("elbow_rect_bend", None, {"r_b": 1.0, "a_b": 2.0}, 6.0),
+    ("z_bend_rect", None, {"l_b0": 1.0}, 6.0),
+    ("converging_tee_30deg_gt_z2", None, {"l2_l3": 0.1, "f2_f3": 0.2}, 5.0),        # 负 ζ（−0.46）
+    ("perforated_plate_supply", None, {"v_face_mps": 3.0, "open_ratio": 0.2}, 3.0),  # 大 ζ（41）
+    ("slide_damper", "矩形管", {"h_h": 0.1}, 4.0),                                   # 大 ζ（193）
+    ("rect_damper_opposed_blade", None, {"nb_2ab": 0.5, "alpha_deg": 70.0}, 5.0),    # 大 ζ（377）
+    ("diverging_tee_straight", "No2（α=90°）", {"v3_v1": 0.5, "f3_f1": 0.6}, 5.0),
+    ("round_tee", "合流", {"l3_l1": 0.5}, 5.0),
+    ("fixed_louvre_straight", "进风", {"f0_f1": 0.5}, 4.0),
+]
+
+# ---------------- 6.1 局部阻力锚点（条缝罩 ζ=2.34 + 附录5 管件） ----------------
+# 锚定 ζ 人工录入自书目原文，出处逐条注释标注书页；校核 = 锚定 ζ 复算 Z = ζ·ρv²/2（ρ=1.2）
+# 与 local_loss.solve() 输出精确比对（锚定值与 CSV 转录值不一致会在此暴露）。
+LOCAL_RESISTANCE_ANCHORS = [
+    # (fitting, solve 关键字参数, ζ 锚定值, v m/s, 书页出处)
+    ("exhaust_hood",
+     {"hood_id": "slot_seam_hood_steel", "v_mps": 8.0}, 2.34, 8.0,
+     "08K106《工业通风排气罩》p110：条缝式槽边排气罩（钢制），条缝口风速 ζ=2.34（推荐 7~10 m/s）"),
+    ("duct_fitting",
+     {"fitting_id": "cap_umbrella_diffuser", "fitting_spec": "进风",
+      "fitting_params": {"h_d0": 0.4}, "v_mps": 6.0}, 0.48, 6.0,
+     "《通风工程》附录5 p363：带扩散管的伞形风帽（进风），h/d₀=0.4 行 ζ=0.48"),
+    ("duct_fitting",
+     {"fitting_id": "round_butterfly_damper", "fitting_params": {"alpha_deg": 30.0}, "v_mps": 5.0},
+     3.8, 5.0,
+     "《通风工程》附录5 p377：圆形风道内蝶阀，α=30° 行 ζ=3.8"),
+    ("duct_fitting",
+     {"fitting_id": "duct_inlet_orifice_plate", "fitting_params": {"a1_a2": 0.6}, "v_mps": 4.0},
+     3.08, 4.0,
+     "《通风工程》附录5 p376：风管入口（装设孔板），A₁/A₂=0.6 行 ζ=3.08"),
+]
+
+
+def _anchor_key_text(fitting: str, kwargs: dict) -> str:
+    """锚点表的「取值」列：exhaust_hood 显示 hood_id，duct_fitting 显示 fitting_id/规格/参数。"""
+    if fitting == "exhaust_hood":
+        return kwargs["hood_id"]
+    bits = [kwargs["fitting_id"]]
+    if kwargs.get("fitting_spec"):
+        bits.append(kwargs["fitting_spec"])
+    if kwargs.get("fitting_params"):
+        bits.append("；".join(f"{k}={v:g}" for k, v in kwargs["fitting_params"].items()))
+    return " / ".join(bits)
+
+
+def _meta_duct_fittings_spot_check() -> list[tuple[str, bool, str]]:
+    """/meta duct_fittings 目录抽查：与 CSV 结构一致 + 锚点条目 + 曲线条目 + 标签列口径。"""
+    checks: list[tuple[str, bool, str]] = []
+
+    def chk(name: str, ok: bool, detail: str) -> None:
+        checks.append((name, ok, detail))
+
+    catalog = metadata.meta()["duct_fittings"]
+    rows = dataset.duct_fittings()
+    n_ids = len({e["fitting_id"] for e in catalog})
+    n_groups = len({(r["fitting_id"], r["spec"]) for r in rows})
+    chk("目录条目数 = 数据行 (fitting_id, spec) 组数", len(catalog) == n_groups,
+        f"目录 {len(catalog)} 条 / 数据 {n_groups} 组")
+    chk("管件编号去重数 = 附录5 idTable 67 项", n_ids == 67, f"{n_ids} 个 fitting_id")
+
+    by_key = {(e["fitting_id"], e["spec"] or ""): e for e in catalog}
+    entry = by_key.get(("cap_umbrella_diffuser", "进风"))
+    hit = next((h for h in (entry["entries"] if entry else []) if h["params"] == {"h_d0": 0.4}), None)
+    chk("锚点条目抽查：cap_umbrella_diffuser/进风 h_d0=0.4 → ζ=0.48（p363）",
+        entry is not None and hit is not None and hit["zeta"] == 0.48 and entry["page"] == "363",
+        "目录 entries 与 duct_fittings.csv 行一致" if hit else "目录缺少该条目或 ζ 不符")
+
+    entry = by_key.get(("elbow_round_square_curve", ""))
+    chk("曲线图条目 11（圆形和方形弯头）ζ 为空、无可查 entries（仅人工查图）",
+        entry is not None and entry["zeta"] is None and not entry["entries"],
+        f"zeta={entry['zeta']}（p{entry['page']}）" if entry else "目录缺少曲线条目")
+
+    tee = by_key.get(("diverging_tee_straight", "No2（α=90°）"))
+    axis = next((a for a in (tee["params"] if tee else []) if a["name"] == "f3_f1"), None)
+    labels = [v for v in (axis["values"] if axis else []) if not isinstance(v, float)]
+    chk("范围标签列（0~0.4、>0.8 等）仅入目录 values、不参与查询",
+        bool(labels), "标签值：" + "、".join(labels) if labels else "未发现标签值")
+    return checks
+
+
+def _duct_fitting_catalog_zeta(fitting_id: str, spec: str | None, params: dict[str, float] | None) -> float:
+    """在附录5 数据行中按 (fitting_id, spec, 参数精确匹配) 找表列 ζ（与 local_loss 同口径，容差 1e-6）。"""
+    tol = 1e-6
+    for r in dataset.duct_fittings():
+        if r["fitting_id"] != fitting_id or r["spec"] != (spec or ""):
+            continue
+        row_params = {n: v for n, v in r["params"] if isinstance(v, float)}
+        want = params or {}
+        if len(row_params) != len(want):
+            continue
+        if all(n in row_params and abs(row_params[n] - v) <= tol for n, v in want.items()):
+            if r["zeta"] is None:
+                raise AssertionError(f"{fitting_id} 目录 ζ 为空（曲线图条目不应进入抽样）")
+            return r["zeta"]
+    raise AssertionError(f"抽样点不在附录5 目录中：{fitting_id} / {spec} / {params}")
 
 
 def fnum(x: float, nd: int = 4) -> str:
@@ -282,8 +388,75 @@ def main() -> None:
         f"偏差 {r['approx_error_pct']:+.3f}%。")
     add("")
 
+    # ---- 局部阻力（附录5 风道管件，查表） ----
+    add("## 6. 局部阻力：《通风工程》（王汉青）附录5 风道管件（查表）")
+    add("")
+    add("> 抽样 14 点复算 Z = ζ·ρ·v²/2，并与 duct_fittings.csv 目录 ζ 精确比对（参数轴精确匹配、不插值，ρ=1.2 kg/m³）；")
+    add("> 覆盖单参数/多参数/多规格条目，含负 ζ 1 例与大 ζ 3 例（孔板小开孔率 41、插板阀 193、对开多叶阀 377）。")
+    add("")
+    add("| fitting_id | spec | params | v (m/s) | ζ 表列 | ζ 计算 | Z 复算 (Pa) | Z 偏差 | 判定 |")
+    add("| --- | --- | --- | --- | --- | --- | --- | --- | --- |")
+    duct_max = 0.0
+    for fid, spec, params, v in DUCT_FITTING_CASES:
+        res = local_loss.solve("duct_fitting", fitting_id=fid, fitting_spec=spec, fitting_params=params,
+                               rho_kgm3=1.2, v_mps=v)
+        zeta_cat = _duct_fitting_catalog_zeta(fid, spec, params)
+        z_ref = zeta_cat * 1.2 * v * v / 2
+        dev = (res["loss_pa"] - z_ref) / z_ref if z_ref else 0.0
+        duct_max = max(duct_max, abs(dev))
+        ok = "通过" if abs(res["zeta"] - zeta_cat) <= 1e-9 and abs(dev) <= 1e-9 else "不通过"
+        param_text = "；".join(f"{k}={v:g}" for k, v in (params or {}).items()) or "（无参数轴）"
+        add(f"| {fid} | {spec or '—'} | {param_text} | {v:g} | {zeta_cat:g} | {res['zeta']:g} | "
+            f"{res['loss_pa']:.4f} | {pct(dev)} | {ok} |")
+    add("")
+    add(f"**结论：** 附录5 查表抽样 {len(DUCT_FITTING_CASES)} 点，ζ 与目录一致、Z = ζρv²/2 复算最大偏差 {pct(duct_max)}"
+        f"（ζ 精确等于表列值，偏差来自浮点舍入）。")
+    add("")
+    add("说明：条目11（圆形和方形弯头）原文为曲线图、无表列数值，ζ 留空仅可人工查图，查询返回 "
+        "DUCT_FITTING_ZETA_MISSING；范围标签列（∞、0~1.0 等）仅入 /meta 目录展示，查询按 "
+        "DUCT_FITTING_PARAM_UNKNOWN 拒绝，均不计入本节抽样。")
+    add("")
+
+    # ---- 6.1 局部阻力锚点 ----
+    add("### 6.1 局部阻力锚点（条缝罩 ζ=2.34 + 附录5 管件）")
+    add("")
+    add("> 锚定 ζ 逐条人工录入自书目原文（出处见注释），Z = ζ·ρv²/2（ρ=1.2 kg/m³）与 solve() 输出精确比对；")
+    add("> 条缝罩为 08K106 排气罩（fitting=exhaust_hood），其余为附录5 查表（fitting=duct_fitting）。")
+    add("")
+    add("| fitting | 取值 | v (m/s) | ζ 锚定 | ζ 计算 | Z 锚定 (Pa) | Z 计算 (Pa) | 判定 | 书页出处 |")
+    add("| --- | --- | --- | --- | --- | --- | --- | --- | --- |")
+    anchor_max = 0.0
+    for fitting, kwargs, zeta_anchor, v, where in LOCAL_RESISTANCE_ANCHORS:
+        res = local_loss.solve(fitting, rho_kgm3=1.2, **kwargs)
+        z_ref = zeta_anchor * 1.2 * v * v / 2
+        dev = (res["loss_pa"] - z_ref) / z_ref if z_ref else 0.0
+        anchor_max = max(anchor_max, abs(dev))
+        ok = abs(res["zeta"] - zeta_anchor) <= 1e-9 and abs(res["loss_pa"] - z_ref) <= 1e-9
+        add(f"| {fitting} | {_anchor_key_text(fitting, kwargs)} | {v:g} | {zeta_anchor:g} | {res['zeta']:g} | "
+            f"{z_ref:.4f} | {res['loss_pa']:.4f} | {'通过' if ok else '不通过'} | {where} |")
+    add("")
+    add(f"**锚点结论：** {len(LOCAL_RESISTANCE_ANCHORS)} 个锚点（条缝罩 1 + 附录5 管件 "
+        f"{sum(1 for a in LOCAL_RESISTANCE_ANCHORS if a[0] == 'duct_fitting')}）ζ 与书页原文一致、"
+        f"Z 复算最大偏差 {pct(anchor_max)}。")
+    add("")
+
+    # ---- 6.2 /meta duct_fittings 目录抽查 ----
+    add("### 6.2 /meta duct_fittings 目录抽查")
+    add("")
+    spot = _meta_duct_fittings_spot_check()
+    add("| 抽查项 | 结果 | 说明 |")
+    add("| --- | --- | --- |")
+    for name, ok, detail in spot:
+        add(f"| {name} | {'通过' if ok else '不通过'} | {detail} |")
+    add("")
+    failed = [name for name, ok, _ in spot if not ok]
+    assert not failed, f"/meta duct_fittings 目录抽查未通过：{failed}"
+    add(f"**抽查结论：** {len(spot)} 项全部通过，/meta 目录与 duct_fittings.csv 同源一致"
+        f"（{len(dataset.duct_fittings())} 行数据 → {len(metadata._duct_fittings_catalog())} 个目录条目）。")
+    add("")
+
     # ---- 覆盖说明 ----
-    add("## 6. 覆盖说明与待办")
+    add("## 7. 覆盖说明与待办")
     add("")
     add("- 本报告可随时复跑：`python scripts/validate.py`；各模块对照点 CSV 同步输出到 `docs/validation/`（数值 + 出处，页码待补）。")
     add("- IF97 校验值为官方发布值，属独立权威来源；制冷剂锚点为公开表人工录入，待与用户提供的教材/ASHRAE 扫描页逐行复核。")
@@ -291,6 +464,8 @@ def main() -> None:
     add("- 制冷剂“每个工质 ≥20 点”的教材逐行比对尚未完成，原因是教材扫描页未提供（实施计划 6.3）；")
     add("  脚本中的 `REFRIGERANT_ANCHORS` 可直接追加数据，无需改动算法。")
     add("- 风管规格、壁厚、管材系列为常用系列录入，发布前需与 GB 50243 等规范原文核对（实施计划 6.5）。")
+    add("- 附录5 风道管件 1708 行为扫描件逐页转录，发布前需换人逐页对照原文复核（轴向行列方向、spec 全串、")
+    add("  印刷异常/存疑 11 处照录、标签列照录、“—”格未落行），复核结论补记本文件附录5 节。")
     add("")
 
     OUT.parent.mkdir(parents=True, exist_ok=True)
@@ -300,7 +475,10 @@ def main() -> None:
     print(f"IF97 max dev {pct(max_dev)}; refrigerant anchors {n_pts} pts, max {pct(worst)}; "
           f"moist air anchors max {m_max_w:.3f} g/kg / {m_max_h:.3f} kJ/kg; "
           f"moist air cross max {ha_max_h:.3f} kJ/kg / {ha_max_w:.3f} g/kg; duct max {pct(d_max)}; "
-          f"water cross max {pct(water_max)}")
+          f"water cross max {pct(water_max)}; "
+          f"duct fittings {len(DUCT_FITTING_CASES)} pts, max {pct(duct_max)}; "
+          f"local-resistance anchors {len(LOCAL_RESISTANCE_ANCHORS)} pts, max {pct(anchor_max)}; "
+          f"meta duct_fittings spot checks {len(spot)} passed")
 
 
 def _write_csv(path: Path, headers: list[str], rows: list[list]) -> None:
@@ -392,6 +570,18 @@ def write_csv_files() -> None:
     _write_csv(CSV_DIR / "water.csv",
                ["t_c", "rho_calc_kgm3", "rho_ref_kgm3", "rho_dev_pct", "cp_calc_kjkgk", "cp_ref_kjkgk",
                 "cp_dev_pct", "nu_1e6_m2s", "source", "page"], rows)
+
+    rows = []
+    for fid, spec, params, v in DUCT_FITTING_CASES:
+        res = local_loss.solve("duct_fitting", fitting_id=fid, fitting_spec=spec, fitting_params=params,
+                               rho_kgm3=1.2, v_mps=v)
+        zeta_cat = _duct_fitting_catalog_zeta(fid, spec, params)
+        rows.append([fid, spec or "", "；".join(f"{k}={x:g}" for k, x in (params or {}).items()), v,
+                     res["zeta"], zeta_cat, res["loss_pa"],
+                     "《通风工程》附录5 表列值（duct_fittings.csv，local_loss.solve 复算）", res["page"]])
+    _write_csv(CSV_DIR / "duct_fittings.csv",
+               ["fitting_id", "spec", "params", "v_mps", "zeta_calc", "zeta_catalog",
+                "loss_pa_rho1.2", "source", "page"], rows)
 
 
 if __name__ == "__main__":

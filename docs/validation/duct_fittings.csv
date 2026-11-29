@@ -1,0 +1,15 @@
+﻿fitting_id,spec,params,v_mps,zeta_calc,zeta_catalog,loss_pa_rho1.2,source,page
+cap_umbrella_plain,进风,h_d0=0.5,8.0,1.31,1.31,50.304,《通风工程》附录5 表列值（duct_fittings.csv，local_loss.solve 复算）,363
+cap_umbrella_plain,排风,h_d0=0.5,8.0,1.15,1.15,44.16,《通风工程》附录5 表列值（duct_fittings.csv，local_loss.solve 复算）,363
+gradual_contraction_le45deg,,,6.0,0.1,0.1,2.1599999999999997,《通风工程》附录5 表列值（duct_fittings.csv，local_loss.solve 复算）,364
+sudden_expansion_area_ratio,,f1_f2=0.5,5.0,0.25,0.25,3.75,《通风工程》附录5 表列值（duct_fittings.csv，local_loss.solve 复算）,364
+sudden_contraction_area_ratio,,f1_f2=0.5,5.0,0.3,0.3,4.5,《通风工程》附录5 表列值（duct_fittings.csv，local_loss.solve 复算）,364
+elbow_rect_bend,,r_b=1；a_b=2,6.0,0.18,0.18,3.8879999999999995,《通风工程》附录5 表列值（duct_fittings.csv，local_loss.solve 复算）,365
+z_bend_rect,,l_b0=1,6.0,2.63,2.63,56.80799999999999,《通风工程》附录5 表列值（duct_fittings.csv，local_loss.solve 复算）,365
+converging_tee_30deg_gt_z2,,l2_l3=0.1；f2_f3=0.2,5.0,-0.46,-0.46,-6.9,《通风工程》附录5 表列值（duct_fittings.csv，local_loss.solve 复算）,367
+perforated_plate_supply,,v_face_mps=3；open_ratio=0.2,3.0,41.0,41.0,221.39999999999998,《通风工程》附录5 表列值（duct_fittings.csv，local_loss.solve 复算）,375
+slide_damper,矩形管,h_h=0.1,4.0,193.0,193.0,1852.8,《通风工程》附录5 表列值（duct_fittings.csv，local_loss.solve 复算）,377
+rect_damper_opposed_blade,,nb_2ab=0.5；alpha_deg=70,5.0,377.0,377.0,5655.0,《通风工程》附录5 表列值（duct_fittings.csv，local_loss.solve 复算）,377
+diverging_tee_straight,No2（α=90°）,v3_v1=0.5；f3_f1=0.6,5.0,0.28,0.28,4.2,《通风工程》附录5 表列值（duct_fittings.csv，local_loss.solve 复算）,373
+round_tee,合流,l3_l1=0.5,5.0,0.03,0.03,0.44999999999999996,《通风工程》附录5 表列值（duct_fittings.csv，local_loss.solve 复算）,373
+fixed_louvre_straight,进风,f0_f1=0.5,4.0,3.8,3.8,36.48,《通风工程》附录5 表列值（duct_fittings.csv，local_loss.solve 复算）,377

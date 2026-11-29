@@ -285,6 +285,7 @@ body.site-mode .field input, body.site-mode .field select { height: 46px; }
 .lgph { width: 100%; max-width: 760px; margin-top: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
 
 /* 局部阻力：公式/来源标注与清单合计 */
+.lr-hood-info { margin: 0 0 14px; padding: 9px 12px; color: #376e69; background: #f0f6f5; border: 1px solid #d4e3e0; border-radius: 4px; font-family: var(--mono); font-size: 14px; overflow-wrap: anywhere; }
 .lr-formula { margin-top: 11px; padding: 10px 12px; color: #376e69; background: #f0f6f5; border: 1px solid #d4e3e0; border-radius: 4px; font-family: var(--mono); font-size: 14px; overflow-wrap: anywhere; }
 .lr-source { margin-top: 8px; color: #79653e; font-size: 14px; }
 .lr-memo { margin-top: 5px; color: var(--muted); font-size: 13px; }

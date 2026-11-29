@@ -123,9 +123,32 @@ class WaterPropertiesRequest(BaseModel):
 
 class LocalResistanceRequest(BaseModel):
     fitting: Literal[
-        "sudden_expansion", "sudden_contraction", "gradual_expansion", "gradual_contraction", "custom"
+        "sudden_expansion", "sudden_contraction", "gradual_expansion", "gradual_contraction", "custom",
+        "exhaust_hood", "duct_fitting",
     ]
     medium: Literal["air", "water"] = "air"
+    hood_id: str | None = Field(
+        None, description="exhaust_hood：08K106 排气罩编号，取值见 GET /meta 的 exhaust_hoods 目录",
+    )
+    fitting_id: str | None = Field(
+        None, description="duct_fitting：《通风工程》附录5 风道管件编号，取值见 GET /meta 的 duct_fittings 目录",
+    )
+    fitting_spec: str | None = Field(
+        None,
+        description="duct_fitting：规格全串（进风/排风/圆形/矩形/No2（α=90°）等），精确匹配；"
+                    "多规格条目必填（可选值见目录），缺省仅匹配无规格行",
+    )
+    fitting_params: dict[str, float] | None = Field(
+        None,
+        description='duct_fitting：参数轴取值，如 {"h_d0": 0.5}，精确匹配不插值；'
+                    "参数名与允许值见目录 params（∞、范围等标签列仅可人工查表）",
+    )
+    shape: Literal["round", "rect"] = Field(
+        "round", description="exhaust_hood 基准断面形状（q_m3s 输入时必填，v_mps 输入可省）",
+    )
+    d_m: float | None = Field(None, description="exhaust_hood 基准断面直径 m（round）")
+    a_m: float | None = Field(None, description="exhaust_hood 基准断面边长 a m（rect）")
+    b_m: float | None = Field(None, description="exhaust_hood 基准断面边长 b m（rect）")
     q_m3s: float | None = Field(None, description="体积流量 m3/s；与 v_mps 给定恰好一个")
     v_mps: float | None = Field(None, description="动压基准断面风速 m/s；给出后反推 Q")
     shape1: Literal["round", "rect"] = "round"

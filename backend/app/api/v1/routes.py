@@ -131,11 +131,13 @@ def water_properties_get(t_c: float = Query(..., description="℃"), p_pa: float
     return _with_meta(water_pipe.water_properties(t_c, p_pa))
 
 
-@router.post("/localresistance/solve", summary="局部阻力计算（公式推导，无查表数据）")
+@router.post("/localresistance/solve", summary="局部阻力计算（公式推导构件 + 08K106 排气罩 + 附录5 风道管件）")
 def local_resistance_solve(req: schemas.LocalResistanceRequest) -> dict:
     return _with_meta(local_loss.solve(
         req.fitting, req.medium,
         q_m3s=req.q_m3s, v_mps=req.v_mps,
+        hood_id=req.hood_id, shape=req.shape, d_m=req.d_m, a_m=req.a_m, b_m=req.b_m,
+        fitting_id=req.fitting_id, fitting_spec=req.fitting_spec, fitting_params=req.fitting_params,
         shape1=req.shape1, d1_m=req.d1_m, a1_m=req.a1_m, b1_m=req.b1_m,
         shape2=req.shape2, d2_m=req.d2_m, a2_m=req.a2_m, b2_m=req.b2_m,
         sigma=req.sigma, k=req.k, zeta=req.zeta,

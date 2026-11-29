@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import csv
 import json
+import math
 import threading
 from functools import lru_cache
 from pathlib import Path
@@ -25,6 +26,11 @@ _REQUIRED = {
     "pipe_specs.csv": ["material", "label", "id_mm", "od_mm", "wall_mm", "roughness_mm"],
     "recommended_velocity.csv": ["category", "label", "min_mps", "max_mps"],
     "unit_conversions.csv": ["quantity", "unit", "symbol", "scale", "offset", "note"],
+    "exhaust_hoods.csv": ["hood_id", "category", "name", "spec", "zeta", "basis",
+                          "v_basis_min_mps", "v_basis_max_mps", "page", "note"],
+    "duct_fittings.csv": ["fitting_id", "category", "name", "spec",
+                          "param1_name", "param1_value", "param2_name", "param2_value",
+                          "param3_name", "param3_value", "zeta", "basis", "page", "note"],
 }
 
 _lock = threading.Lock()
@@ -176,6 +182,160 @@ def recommended_velocity() -> tuple[dict, ...]:
     )
 
 
+@lru_cache(maxsize=1)
+def exhaust_hoods() -> tuple[dict, ...]:
+    """08K106《工业通风排气罩》：ζ / 推荐风速范围 / 页码；原文未给 ζ 的行 zeta 为 None。"""
+    out = []
+    for r in load_csv("exhaust_hoods.csv"):
+        zeta_raw = (r.get("zeta") or "").strip()
+        vmin_raw = (r.get("v_basis_min_mps") or "").strip()
+        vmax_raw = (r.get("v_basis_max_mps") or "").strip()
+        out.append(
+            {
+                "hood_id": r["hood_id"].strip(),
+                "category": r["category"].strip(),
+                "name": r["name"].strip(),
+                "spec": r["spec"].strip(),
+                "zeta": _f(r, "zeta") if zeta_raw else None,
+                "basis": r["basis"].strip(),
+                "v_basis_min_mps": _f(r, "v_basis_min_mps") if vmin_raw else None,
+                "v_basis_max_mps": _f(r, "v_basis_max_mps") if vmax_raw else None,
+                "page": r["page"].strip(),
+                "note": (r.get("note") or "").strip(),
+            }
+        )
+    return tuple(out)
+
+
+# ---- 《通风工程》（王汉青）附录5 风道管件 ----
+
+# 67 个管件编号（与本方案 idTable 一一对应；缺失/多出/拼写不符在 validate() 报错并带行号）
+_DUCT_FITTING_IDS = (
+    "cap_umbrella_plain", "cap_umbrella_diffuser", "cap_umbrella_inverted_cone", "canopy_hood",
+    "gradual_expansion_transition", "gradual_expansion_round", "gradual_expansion_rect",
+    "sudden_expansion_area_ratio", "sudden_contraction_area_ratio", "gradual_contraction_le45deg",
+    "elbow_round_square_curve", "elbow_rect_bend",
+    "elbow_rect_right_angle_small_vane", "elbow_rect_right_angle_airfoil_vane",
+    "elbow_rect_right_angle_large_vane",
+    "z_bend_rect", "z_bend_round_30deg", "z_bend_rect_alt", "fan_outlet_taper",
+    "converging_tee_30deg_equal_z2", "converging_tee_30deg_equal_z1",
+    "converging_tee_30deg_gt_z2", "converging_tee_30deg_gt_z1",
+    "converging_tee_45deg_equal_z2", "converging_tee_45deg_equal_z1",
+    "converging_tee_45deg_gt_z2", "converging_tee_45deg_gt_z1",
+    "converging_tee_60deg_equal_z2", "converging_tee_60deg_equal_z1",
+    "converging_tee_60deg_gt_z2", "converging_tee_60deg_gt_z1",
+    "right_angle_tee_z12", "right_angle_tee_z21",
+    "diverging_tee_branch_area_eq", "diverging_tee_branch_area_gt", "diverging_tee_straight",
+    "rect_tee", "round_tee",
+    "rect_tee_90_suction_z2", "rect_tee_90_suction_z3", "rect_tee_90_supply_z2", "rect_tee_90_supply_z3",
+    "cross_blowing_z1", "cross_blowing_z2", "cross_suction_z1", "cross_suction_z2",
+    "side_outlet_supply_z0", "side_outlet_supply_z1", "side_outlet_suction_z0", "side_outlet_suction_z1",
+    "side_grille_supply", "perforated_plate_supply",
+    "duct_inlet_round_hood", "duct_inlet_rect_hood", "duct_inlet_orifice_plate",
+    "slotted_supply_baffled", "air_distributor_single", "air_distributor_double",
+    "diffuser_pan", "diffuser",
+    "rect_damper_opposed_blade", "round_butterfly_damper", "rect_damper_parallel_4", "slide_damper",
+    "fixed_louvre_straight", "fixed_louvre_inclined", "adjustable_louvre",
+)
+# spec 全串照录原文（进风/排风 1~3、进风/出风 52~54、圆形/矩形 4、圆管/矩形管 51、
+# 分流/合流 30/31、No1/No2 变体 29、一般/防火 45）
+_DUCT_FITTING_SPECS = {"进风", "排风", "出风", "圆形", "矩形", "圆管", "矩形管", "分流", "合流",
+                       "No1（α=15°~90°）", "No2（α=15°~60°）", "No2（α=90°）", "一般", "防火"}
+_DUCT_FITTING_PAGE_RANGE = (363, 377)  # 印刷书页（PDF 页 = 书页 + 14）
+_DUCT_FITTING_CURVE_IDS = {"elbow_round_square_curve"}  # 曲线图条目（条目11）：仅此条目允许 ζ 为空
+
+
+def _duct_fitting_param(raw: str) -> float | str | None:
+    """param 值逐行独立解析：空→None；有限小数→float（可精确查询）；∞（记 inf）与范围标签→原样字符串（仅入目录）。"""
+    s = raw.strip()
+    if not s:
+        return None
+    try:
+        v = float(s)
+    except ValueError:
+        return s
+    return v if math.isfinite(v) else s
+
+
+@lru_cache(maxsize=1)
+def duct_fittings() -> tuple[dict, ...]:
+    """《通风工程》附录5 风道管件：ζ 表列值一行 = 一个参数组合，照录原文小数位，不插值。
+
+    params 为 (参数名, 值) 序列（param1→param3，缺轴略去）；值为 float 可精确查询，
+    为字符串是原文标签列（∞ / 0~1.0 等，仅入 /meta 目录展示）；zeta 为 None 表示原文未给（曲线图条目 11）。
+    """
+    out = []
+    for r in load_csv("duct_fittings.csv"):
+        params = []
+        for i in (1, 2, 3):
+            pname = r[f"param{i}_name"].strip()
+            if pname:
+                params.append((pname, _duct_fitting_param(r[f"param{i}_value"])))
+        zeta_raw = (r.get("zeta") or "").strip()
+        out.append(
+            {
+                "fitting_id": r["fitting_id"].strip(),
+                "category": r["category"].strip(),
+                "name": r["name"].strip(),
+                "spec": r["spec"].strip(),
+                "params": tuple(params),
+                "zeta": _f(r, "zeta") if zeta_raw else None,
+                "basis": r["basis"].strip(),
+                "page": r["page"].strip(),
+                "note": (r.get("note") or "").strip(),
+            }
+        )
+    return tuple(out)
+
+
+def _validate_duct_fittings(rows: tuple[dict, ...]) -> None:
+    """附录5 跨行结构断言：idTable 一致、spec 枚举、页码范围、组内轴一致、无重行、ζ 空仅曲线图条目。"""
+    name = "duct_fittings.csv"
+    page_lo, page_hi = _DUCT_FITTING_PAGE_RANGE
+
+    def bad(row_no: int, message: str) -> DomainError:
+        return DomainError("DATA_FILE_INVALID", f"工程数据文件 {name} 第 {row_no} 行：{message}",
+                           {"file": name, "row": row_no})
+
+    seen_ids: set[str] = set()
+    axes_by_group: dict[tuple[str, str], tuple[str, ...]] = {}
+    combos: set[tuple] = set()
+    for idx, r in enumerate(rows):
+        # 行号按物理行计（表头第 1 行）；load_csv 已滤除空行，本文件经核对无空行
+        row_no = idx + 2
+        fid, spec = r["fitting_id"], r["spec"]
+        if fid not in _DUCT_FITTING_IDS:
+            raise bad(row_no, f"未知管件编号 fitting_id={fid!r}（应属附录5 idTable 67 项之一）")
+        seen_ids.add(fid)
+        if spec and spec not in _DUCT_FITTING_SPECS:
+            raise bad(row_no, f"spec={spec!r} 不在附录5 规格枚举内")
+        try:
+            page = int(r["page"])
+        except ValueError as exc:
+            raise bad(row_no, f"page={r['page']!r} 不是整数页码") from exc
+        if not page_lo <= page <= page_hi:
+            raise bad(row_no, f"page={page} 超出附录5 书页范围 {page_lo}~{page_hi}")
+        if r["zeta"] is None and fid not in _DUCT_FITTING_CURVE_IDS:
+            raise bad(row_no, f"fitting_id={fid} 的 ζ 为空（附录5 中仅曲线图条目 elbow_round_square_curve 允许）")
+        axes = tuple(n for n, _ in r["params"])
+        group = (fid, spec)
+        if group in axes_by_group:
+            if axes_by_group[group] != axes:
+                raise bad(row_no, f"参数轴不一致：{fid} / {spec or '（无规格）'} 组内出现 {axes}，"
+                                  f"此前为 {axes_by_group[group]}")
+        else:
+            axes_by_group[group] = axes
+        combo = (fid, spec, r["params"])
+        if combo in combos:
+            raise bad(row_no, f"参数组合重复：{fid} / {spec or '（无规格）'} {r['params']}")
+        combos.add(combo)
+    missing = [fid for fid in _DUCT_FITTING_IDS if fid not in seen_ids]
+    if missing:
+        raise DomainError("DATA_FILE_INVALID",
+                          f"工程数据文件 {name} 缺少管件编号：{', '.join(missing)}",
+                          {"file": name, "missing": missing})
+
+
 def validate() -> None:
     """启动时校验全部工程数据文件（BE-03）。"""
     data_version()
@@ -187,6 +347,9 @@ def validate() -> None:
     recommended_velocity()
     refrigerants()
     unit_conversions()
+    exhaust_hoods()
+    duct_fittings()
+    _validate_duct_fittings(duct_fittings())
 
 
 @lru_cache(maxsize=1)

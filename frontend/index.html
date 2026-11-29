@@ -249,7 +249,7 @@
         <div class="panel-head">
           <span class="eyebrow">暖通工程计算</span>
           <h2>局部阻力</h2>
-          <p class="hint">管件局部阻力 Z = ζ·ρ·v²/2（v 为动压基准断面风速，A₁·v₁ = A₂·v₂ = Q）。公式构件为公式推导、无查表数据；σ/K/ζ 为用户输入，自定义构件标注"用户数据，未核对"。</p>
+          <p class="hint">管件局部阻力 Z = ζ·ρ·v²/2（v 为动压基准断面风速，A₁·v₁ = A₂·v₂ = Q）。公式构件为公式推导、无查表数据；排气罩构件取 08K106《工业通风排气罩》图集数据，附录5 管件为《通风工程》附录5 查表构件（目录均由 /meta 下发）；附录5 各管件 ζ 的动压基准以该管件 basis 为准，v 应取 basis 所指断面风速；σ/K/ζ 为用户输入，自定义构件标注"用户数据，未核对"。</p>
         </div>
         <div class="toolbar">
           <div class="segmented" id="lr-fitting">
@@ -258,8 +258,10 @@
             <button class="seg" data-fitting="gradual_expansion" type="button">渐扩管</button>
             <button class="seg" data-fitting="gradual_contraction" type="button">渐缩管</button>
             <button class="seg" data-fitting="custom" type="button">自定义构件</button>
+            <button class="seg" data-fitting="exhaust_hood" type="button">排气罩（08K106）</button>
+            <button class="seg" data-fitting="duct_fitting" type="button">附录5 管件</button>
           </div>
-          <label class="inline-field"><span>介质</span>
+          <label class="inline-field" id="lr-medium-wrap"><span>介质</span>
             <select id="lr-medium"><option value="air">空气</option><option value="water">水</option></select>
           </label>
           <label class="inline-field"><span>输入方式</span>
@@ -268,11 +270,17 @@
         </div>
 
         <div class="fields">
-          <label class="field"><span>断面1 形状</span><select id="lr-s1-shape"><option value="round">圆形</option><option value="rect">矩形</option></select></label>
+          <label class="field" id="lr-hood-wrap" hidden><span>罩型（08K106 目录）</span><select id="lr-hood"></select></label>
+          <label class="field" id="lr-df-wrap" hidden><span>管件（《通风工程》附录5 目录）</span><select id="lr-df"></select></label>
+          <label class="field" id="lr-hood-shape-wrap" hidden><span>基准断面 形状</span><select id="lr-hood-shape"><option value="round">圆形</option><option value="rect">矩形</option></select></label>
+          <label class="field" id="lr-hood-d-wrap" hidden><span>基准断面 管径 d</span><span class="input-unit"><input id="lr-hood-d" type="number" step="any" placeholder="如 400"><select id="lr-hood-d-unit"></select></span></label>
+          <label class="field" id="lr-hood-a-wrap" hidden><span>基准断面 边长 a</span><span class="input-unit"><input id="lr-hood-a" type="number" step="any"><select id="lr-hood-a-unit"></select></span></label>
+          <label class="field" id="lr-hood-b-wrap" hidden><span>基准断面 边长 b</span><span class="input-unit"><input id="lr-hood-b" type="number" step="any"><select id="lr-hood-b-unit"></select></span></label>
+          <label class="field" id="lr-s1-shape-wrap"><span>断面1 形状</span><select id="lr-s1-shape"><option value="round">圆形</option><option value="rect">矩形</option></select></label>
           <label class="field" id="lr-s1-d-wrap"><span>断面1 管径 d₁</span><span class="input-unit"><input id="lr-s1-d" type="number" step="any" placeholder="如 400"><select id="lr-s1-d-unit"></select></span></label>
           <label class="field" id="lr-s1-a-wrap" hidden><span>断面1 边长 a₁</span><span class="input-unit"><input id="lr-s1-a" type="number" step="any"><select id="lr-s1-a-unit"></select></span></label>
           <label class="field" id="lr-s1-b-wrap" hidden><span>断面1 边长 b₁</span><span class="input-unit"><input id="lr-s1-b" type="number" step="any"><select id="lr-s1-b-unit"></select></span></label>
-          <label class="field"><span>断面2 形状</span><select id="lr-s2-shape"><option value="round">圆形</option><option value="rect">矩形</option></select></label>
+          <label class="field" id="lr-s2-shape-wrap"><span>断面2 形状</span><select id="lr-s2-shape"><option value="round">圆形</option><option value="rect">矩形</option></select></label>
           <label class="field" id="lr-s2-d-wrap"><span>断面2 管径 d₂</span><span class="input-unit"><input id="lr-s2-d" type="number" step="any" placeholder="如 566"><select id="lr-s2-d-unit"></select></span></label>
           <label class="field" id="lr-s2-a-wrap" hidden><span>断面2 边长 a₂</span><span class="input-unit"><input id="lr-s2-a" type="number" step="any"><select id="lr-s2-a-unit"></select></span></label>
           <label class="field" id="lr-s2-b-wrap" hidden><span>断面2 边长 b₂</span><span class="input-unit"><input id="lr-s2-b" type="number" step="any"><select id="lr-s2-b-unit"></select></span></label>
@@ -286,6 +294,10 @@
           <label class="field"><span>介质温度（可选）</span><span class="input-unit"><input id="lr-t" type="number" step="any"><select id="lr-t-unit"></select></span></label>
           <label class="field"><span>大气压（可选）</span><span class="input-unit"><input id="lr-p" type="number" step="any"><select id="lr-p-unit"></select></span></label>
         </div>
+
+        <div class="lr-hood-info" id="lr-hood-info" hidden></div>
+        <div class="lr-hood-info" id="lr-df-info" hidden></div>
+        <div class="fields" id="lr-df-params" hidden></div>
 
         <div class="errors" id="lr-errors" aria-live="polite"></div>
         <div class="results" id="lr-results"></div>

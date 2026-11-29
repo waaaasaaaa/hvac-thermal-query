@@ -111,6 +111,53 @@ def health() -> dict:
     return {"status": "ok", "app": APP_NAME, "versions": versions()}
 
 
+def _duct_fittings_catalog() -> list[dict]:
+    """附录5 风道管件目录：按 (fitting_id, spec) 聚合（单规格条目 spec=null）。
+
+    无参数行给 zeta（数值或 null，null = 曲线图仅可人工查图）；参数行给 entries（仅 ζ 非空行）；
+    params 每轴给升序去重 values（∞ / 范围等标签串缀于数值后，仅展示、不可查询）。
+    """
+    groups: dict[tuple[str, str], dict] = {}
+    order: list[tuple[str, str]] = []
+    for r in dataset.duct_fittings():
+        key = (r["fitting_id"], r["spec"])
+        if key not in groups:
+            order.append(key)
+            groups[key] = {
+                "fitting_id": r["fitting_id"],
+                "category": r["category"],
+                "name": r["name"],
+                "spec": r["spec"] or None,
+                "basis": r["basis"],
+                "page": r["page"],
+                "note": r["note"],
+                "params": [],
+                "zeta": None,
+                "entries": [],
+            }
+        entry = groups[key]
+        if r["note"] and r["note"] not in entry["note"]:
+            entry["note"] = f"{entry['note']}；{r['note']}" if entry["note"] else r["note"]
+        if r["params"]:
+            for pname, v in r["params"]:
+                axis = next((a for a in entry["params"] if a["name"] == pname), None)
+                if axis is None:
+                    axis = {"name": pname, "values": []}
+                    entry["params"].append(axis)
+                if v is not None and v not in axis["values"]:
+                    axis["values"].append(v)
+            if r["zeta"] is not None:
+                entry["entries"].append({"params": {n: v for n, v in r["params"]}, "zeta": r["zeta"]})
+        else:
+            entry["zeta"] = r["zeta"]
+    for entry in (groups[k] for k in order):
+        for axis in entry["params"]:
+            floats = sorted(v for v in axis["values"] if isinstance(v, float))
+            labels = [v for v in axis["values"] if not isinstance(v, float)]
+            axis["values"] = floats + labels
+    return [groups[k] for k in order]
+
+
 def meta() -> dict:
     # 临界参数需要物性库；预热完成前不给这些字段，避免首屏 /meta 等 CoolProp 导入
     warmed = coolprop_rt.ready()
@@ -167,6 +214,21 @@ def meta() -> dict:
                       {"key": "hot", "label": "热水"}],
         },
         "recommended_velocity": list(dataset.recommended_velocity()),
+        "exhaust_hoods": [
+            {
+                "hood_id": r["hood_id"],
+                "category": r["category"],
+                "name": r["name"],
+                "spec": r["spec"],
+                "basis": r["basis"],
+                "v_basis_min_mps": r["v_basis_min_mps"],
+                "v_basis_max_mps": r["v_basis_max_mps"],
+                "page": r["page"],
+                "note": r["note"],
+            }
+            for r in dataset.exhaust_hoods()
+        ],
+        "duct_fittings": _duct_fittings_catalog(),
         "defaults": DEFAULTS,
         "sources": [
             "制冷剂：CoolProp 8.1.0（REFPROP/ASHRAE 数据源）",
