@@ -50,10 +50,44 @@ python -m venv .venv
 
 打开 <http://127.0.0.1:8765/>；接口文档 <http://127.0.0.1:8765/api/docs>。
 
+### 命令行（CLI MVP）
+
+无需启动服务或打开浏览器，适合 Agent 和脚本直接调用。所有输入使用 SI 基本单位：
+温度 K、压力 Pa、比焓 J/kg、比熵 J/(kg·K)、含湿量 kg/kg、相对湿度 %、干度 -。
+
+```bash
+# 查看全部命令与参数
+python backend/cli.py --help
+
+# 版本与能力目录
+python backend/cli.py health
+python backend/cli.py meta
+
+# 蒸汽状态点：101325 Pa、373.15 K
+python backend/cli.py state --medium steam --pair p t --set p=101325 --set t=373.15
+
+# 湿空气状态点：25 ℃、60% RH
+python backend/cli.py state --medium moist_air --pair t rh --set t=298.15 --set rh=60
+
+# 饱和水蒸气：按温度单点查询、按压力整表查询
+python backend/cli.py steam saturation --by temperature --value 373.15
+python backend/cli.py steam table --by pressure --start 100000 --end 1000000 --step 100000
+
+# 制冷剂：饱和性质与过热蒸汽
+python backend/cli.py refrigerant saturation --fluid R134a --by temperature --value 300
+python backend/cli.py refrigerant superheated --fluid R134a --p-pa 1000000 --t-k 320
+```
+
+成功时 stdout 只输出一个 JSON 对象，结果与 API 一样附带 `versions`；失败时 stdout 为空，
+stderr 输出 `{code, message, detail}`。退出码为 `0`（成功）、`1`（计算或运行错误）、
+`2`（命令行参数错误）。`--set` 必须且只能提供参数对中的两个参数，重复键、未知参数、
+NaN 和 Infinity 均视为参数错误。蒸汽整表最多返回 500 行。
+
 ## 目录
 
 ```
 backend/
+  cli.py              命令行入口（JSON 输出，供 Agent / 脚本调用）
   app/
     main.py            应用装配、错误映射、静态托管、打包启动
     lifecycle.py       页面存活检测与关页退出策略
@@ -73,7 +107,7 @@ backend/
       water_pipe.py    水系统
       state.py         通用状态点
       metadata.py      单位表、版本、能力目录
-  tests/               内核单测 + 接口测试 + 解耦检查
+  tests/               内核单测 + 接口测试 + CLI 测试 + 解耦检查
 frontend/
   index.html
   css/app.css          外观集中于此，可整体替换
@@ -104,8 +138,8 @@ cd ..
 .venv\Scripts\python scripts\validate.py
 ```
 
-- 184 项测试：数值锚点、边界错误、参数对一致性、六类制冷循环、饱和蒸汽整表、局部阻力查表、
-  接口契约、内核无 Web 依赖、前端零公式扫描、无前端时 API 可用、页面生命周期策略与退出逻辑。
+- 194 项测试：数值锚点、边界错误、参数对一致性、六类制冷循环、饱和蒸汽整表、局部阻力查表、
+  接口契约、CLI JSON/退出码、内核无 Web 依赖、前端零公式扫描、无前端时 API 可用、页面生命周期策略与退出逻辑。
 - 校验报告：IF97 官方值偏差 0.000%；水/蒸汽 20 点对 iapws 独立实现 0.000%；
   制冷剂公开表锚点 33 点最大 0.22%；湿空气锚点 h 0.009 kJ/kg、d 0.002 g/kg；
   风管 20 工况对 Swamee-Jain 最大 0.32%。与 HAPropsSI 的湿空气差异见报告第 3.1 节（模型口径）。
