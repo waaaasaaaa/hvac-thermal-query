@@ -23,7 +23,10 @@ const PARAM = {
   s: { label: '比熵 s', quantity: 'entropy_specific', unit: 'kJ/(kg·K)' },
 };
 
-const PHASE_CN = { moist_air: '湿空气', refrigerant: '制冷剂', water: '水', steam: '水蒸气' };
+const PHASE_CN = { moist_air: '湿空气', air: '干空气', refrigerant: '制冷剂', water: '水', steam: '水蒸气' };
+
+/* 干空气为单一气体，温度不带湿空气的“干球”措辞 */
+const AIR_PARAM = { ...PARAM, t: { ...PARAM.t, label: '温度 T' } };
 
 /* ---------------- 基础工具 ---------------- */
 
@@ -80,7 +83,7 @@ function fillUnits(select, quantity, preferred) {
 }
 
 function buildParamField(key, opts = {}) {
-  const def = PARAM[key];
+  const def = (opts.labels || PARAM)[key];
   const wrap = el('label', 'field');
   wrap.append(el('span', null, def?.label || key));
   const box = el('span', 'input-unit');
@@ -307,6 +310,20 @@ function initStatePanel() {
     return META.media.find((m) => m.medium === st.medium);
   }
 
+  function paramLabels() {
+    return st.medium === 'air' ? AIR_PARAM : PARAM;
+  }
+
+  /* 按介质覆盖的默认输入值：干空气为常压工况，压力取标准大气压
+     （/meta defaults，按字段当前单位换算，前端不写工程常数） */
+  const DEFAULTS_BY_MEDIUM = {
+    air: {
+      p: (unit) => Number(U.fromSI(META.defaults.p_atm_pa, 'pressure', unit).toPrecision(7)),
+      h: () => 50,
+      s: () => 0.1,
+    },
+  };
+
   pairBox.addEventListener('change', () => {
     st.pair = pairBox.value.split(',');
     syncPair();
@@ -315,11 +332,12 @@ function initStatePanel() {
   function syncMedium() {
     $$('.seg', mediaBox).forEach((b) => b.classList.toggle('active', b.dataset.medium === st.medium));
     const def = mediaDef();
+    const labels = paramLabels();
     fluidWrap.hidden = st.medium !== 'refrigerant';
     refWrap.hidden = st.medium !== 'refrigerant';
     pairBox.innerHTML = '';
     for (const pair of def.pairs) {
-      const option = el('option', null, pair.map((k) => PARAM[k]?.label.split(' ')[0] || k).join(' + '));
+      const option = el('option', null, pair.map((k) => labels[k]?.label.split(' ')[0] || k).join(' + '));
       option.value = pair.join(',');
       pairBox.append(option);
     }
@@ -332,16 +350,19 @@ function initStatePanel() {
   function syncPair() {
     pairBox.value = st.pair.join(',');
     fieldsBox.innerHTML = '';
+    const labels = paramLabels();
     for (const key of st.pair) {
-      fieldsBox.append(buildParamField(key));
+      fieldsBox.append(buildParamField(key, { labels }));
     }
     // 默认值：方便第一次打开即可看到结果
     const defaults = { t: 20, rh: 50, p: 1000, x: 0.5, h: 400, s: 1.8, tw: 15, tdp: 10, w: 8, pv: 1.5 };
     for (const wrap of $$('.field', fieldsBox)) {
       const input = $('input', wrap);
       const key = input.dataset.key;
-      if (defaults[key] !== undefined) input.value = String(defaults[key]);
       const select = $('select', wrap);
+      const override = DEFAULTS_BY_MEDIUM[st.medium]?.[key];
+      if (override) input.value = String(override(select?.value));
+      else if (defaults[key] !== undefined) input.value = String(defaults[key]);
       if (select) {
         if (key === 'x') select.style.display = 'none';
         if (key === 'rh') select.style.display = 'none';
@@ -395,6 +416,22 @@ function initStatePanel() {
         { label: '比焓 h', v: res.h_jkg, quantity: 'energy_specific', emphasis: true },
         { label: '比熵 s', v: res.s_jkgk, quantity: 'entropy_specific' },
         { label: '定压比热 cp', v: res.cp_jkgk, quantity: 'entropy_specific' },
+      );
+    } else if (res.medium === 'air') {
+      items.push(
+        { label: '压力 P', v: res.p_pa, quantity: 'pressure', emphasis: true },
+        { label: '温度 T', v: res.t_k, quantity: 'temperature', emphasis: true },
+        { label: '密度 ρ', v: res.rho_kgm3, quantity: 'density', emphasis: true },
+        { label: '比容 v', v: res.v_m3kg, unit: 'm³/kg' },
+        { label: '比焓 h', v: res.h_jkg, quantity: 'energy_specific', emphasis: true },
+        { label: '比熵 s', v: res.s_jkgk, quantity: 'entropy_specific' },
+        { label: '定压比热 cp', v: res.cp_jkgk, quantity: 'entropy_specific' },
+        { label: '定容比热 cv', v: res.cv_jkgk, quantity: 'entropy_specific' },
+        { label: '绝热指数 κ', v: res.gamma, unit: '-' },
+        { label: '动力粘度 μ', v: res.mu_pas, quantity: 'dynamic_viscosity' },
+        { label: '运动粘度 ν', v: res.nu_m2s, quantity: 'kinematic_viscosity' },
+        { label: '导热系数 λ', v: res.lambda_wmk, quantity: 'thermal_conductivity' },
+        { label: '普朗特数 Pr', v: res.pr, unit: '-' },
       );
     } else if (res.medium === 'steam' || res.medium === 'water') {
       items.push(

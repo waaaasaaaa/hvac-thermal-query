@@ -125,12 +125,13 @@ def build_parser() -> argparse.ArgumentParser:
     meta = commands.add_parser("meta", help="单位、工质、介质参数对与工程数据目录")
     meta.set_defaults(handler=_meta)
 
-    state_parser = commands.add_parser("state", help="湿空气 / 制冷剂 / 水 / 蒸汽状态点")
+    state_parser = commands.add_parser("state", help="干空气 / 湿空气 / 制冷剂 / 水 / 蒸汽状态点")
     state_parser.add_argument("--medium", choices=state.MEDIA, required=True)
     state_parser.add_argument("--pair", nargs=2, required=True, metavar=("KEY1", "KEY2"),
                               help="两个独立参数短键，例如 p t、t rh")
     state_parser.add_argument("--set", dest="values", action="append", default=[], required=True,
-                              metavar="KEY=VALUE", help="参数值，可重复；温度 K、压力 Pa、比焓 J/kg")
+                              metavar="KEY=VALUE",
+                              help="参数值，可重复；温度 K、压力 Pa、比焓 J/kg、比熵 J/(kg·K)")
     state_parser.add_argument("--fluid", help="制冷剂工质，如 R134a；取值见 meta")
     state_parser.add_argument("--p-atm-pa", type=_finite_float, default=101325.0,
                               help="湿空气大气压 Pa，默认 101325")

@@ -78,7 +78,7 @@ def test_version_reads_metadata():
 
 
 def test_core_modules_share_the_proxy():
-    from app.core import refrigerant, state, steam, water_pipe
+    from app.core import dry_air, refrigerant, state, steam, water_pipe
 
-    for module in (state, refrigerant, steam, water_pipe):
+    for module in (state, dry_air, refrigerant, steam, water_pipe):
         assert module.CP is coolprop_rt.CP

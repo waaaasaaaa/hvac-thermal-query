@@ -35,7 +35,7 @@ def convert(req: schemas.UnitConvertRequest) -> dict:
                        "from_unit": req.from_unit, "to_unit": req.to_unit})
 
 
-@router.post("/state/point", summary="通用状态点计算（湿空气 / 制冷剂 / 水 / 蒸汽）")
+@router.post("/state/point", summary="通用状态点计算（湿空气 / 干空气 / 制冷剂 / 水 / 蒸汽）")
 def state_point(req: schemas.StatePointRequest) -> dict:
     result = state.state_point(
         req.medium, req.pair, req.values,

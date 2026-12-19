@@ -30,6 +30,9 @@ def test_meta(client):
     assert body["units"]["pressure"]["units"]
     assert body["duct"]["round_diameters_mm"]
     assert body["defaults"]["p_atm_pa"] == 101325
+    assert any(m["medium"] == "air" for m in body["media"])
+    for quantity in ("dynamic_viscosity", "kinematic_viscosity", "thermal_conductivity"):
+        assert body["units"][quantity]["units"]
 
 
 def test_units_convert(client):
@@ -38,6 +41,20 @@ def test_units_convert(client):
     })
     assert r.status_code == 200
     assert r.json()["value"] == pytest.approx(3.51685, rel=1e-4)
+
+
+@pytest.mark.parametrize("quantity, from_unit, to_unit, expected", [
+    ("dynamic_viscosity", "cP", "Pa*s", 0.001),
+    ("dynamic_viscosity", "uPa*s", "Pa*s", 1e-6),
+    ("kinematic_viscosity", "m2/h", "mm2/s", 1e6 / 3600),
+    ("thermal_conductivity", "kcal/(h*m*C)", "W/(m*K)", 1.163),
+])
+def test_units_convert_transport_quantities(client, quantity, from_unit, to_unit, expected):
+    r = client.post("/api/v1/units/convert", json={
+        "value": 1.0, "quantity": quantity, "from_unit": from_unit, "to_unit": to_unit,
+    })
+    assert r.status_code == 200
+    assert r.json()["value"] == pytest.approx(expected, rel=1e-9)
 
 
 def test_state_moist_air(client):
@@ -69,6 +86,29 @@ def test_state_steam(client):
     })
     assert r.status_code == 200
     assert r.json()["h_jkg"] > 2.7e6
+
+
+def test_state_air(client):
+    r = client.post("/api/v1/state/point", json={
+        "medium": "air", "pair": ["p", "h"], "values": {"p": 101325, "h": 20117.76},
+    })
+    assert r.status_code == 200
+    body = r.json()
+    assert body["medium"] == "air"
+    assert body["t_k"] == pytest.approx(293.15, abs=0.01)
+    assert body["rho_kgm3"] == pytest.approx(1.204, abs=0.002)
+    assert 0.70 < body["pr"] < 0.72
+    assert body["reference"]["name"].startswith("0 ℃")
+    assert body["source"]
+    assert body["versions"]["app"]
+
+
+def test_state_air_rejects_ill_conditioned_pair(client):
+    r = client.post("/api/v1/state/point", json={
+        "medium": "air", "pair": ["t", "h"], "values": {"t": 293.15, "h": 20117.76},
+    })
+    assert r.status_code == 422
+    assert r.json()["code"] == "PARAM_REDUNDANT"
 
 
 def test_refrigerant_saturation(client):

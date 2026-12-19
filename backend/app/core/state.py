@@ -1,8 +1,8 @@
-"""通用状态点计算器（FR-101）：湿空气 / 制冷剂 / 水 / 蒸汽统一入口。"""
+"""通用状态点计算器（FR-101）：湿空气 / 干空气 / 制冷剂 / 水 / 蒸汽统一入口。"""
 
 from __future__ import annotations
 
-from . import moist_air, refrigerant, steam
+from . import dry_air, moist_air, refrigerant, steam
 from .coolprop_rt import CP
 from .errors import DomainError, require
 
@@ -11,10 +11,14 @@ MEDIA = {
                                                  ["tw", "tdp"], ["tw", "rh"], ["tw", "w"], ["tw", "h"], ["tw", "pv"],
                                                  ["tdp", "rh"], ["tdp", "h"], ["rh", "w"], ["rh", "h"], ["rh", "pv"],
                                                  ["w", "h"], ["h", "pv"]]},
+    # 干空气近理想气体，h、s 几乎只随温度变化，t+h / t+s 反解压力病态，故不提供（见 _air_state）
+    "air": {"label": "干空气", "pairs": [["p", "t"], ["p", "h"], ["p", "s"]]},
     "refrigerant": {"label": "制冷剂", "pairs": [["p", "t"], ["p", "h"], ["p", "s"], ["p", "x"], ["t", "x"], ["t", "h"], ["t", "s"]]},
     "water": {"label": "水", "pairs": [["p", "t"], ["p", "h"]]},
     "steam": {"label": "水蒸气", "pairs": [["p", "t"], ["p", "h"], ["p", "x"], ["t", "x"]]},
 }
+
+PARAM_LABELS = {"p": "压力 P", "t": "温度 T", "h": "比焓 h", "s": "比熵 s", "x": "干度 x"}
 
 
 def media_catalog() -> list[dict]:
@@ -164,6 +168,28 @@ def _water_state(medium: str, pair: tuple[str, str], values: dict) -> dict:
     raise DomainError("PARAM_COMBINATION_UNSUPPORTED", f"不支持的参数对：{k1}+{k2}")
 
 
+def _air_state(pair: tuple[str, str], values: dict) -> dict:
+    k1, k2 = pair
+    require(k1 != k2, "PARAM_DUPLICATE", "请选择两个不同的状态参数")
+    keys = {k1, k2}
+    if keys == {"p", "t"}:
+        return dry_air.state_pt(values["p"], values["t"])
+    if keys == {"p", "h"}:
+        return dry_air.state_ph(values["p"], values["h"])
+    if keys == {"p", "s"}:
+        return dry_air.state_ps(values["p"], values["s"])
+    if keys in ({"t", "h"}, {"t", "s"}):
+        raise DomainError(
+            "PARAM_REDUNDANT",
+            f"{PARAM_LABELS[k1]} 与 {PARAM_LABELS[k2]} 组合不能确定干空气压力：干空气近理想气体，"
+            "比焓、比熵几乎只随温度变化（比焓差 1 kJ/kg 仅对应约 0.4 MPa 的压力差），"
+            "请改用“压力 + 温度”“压力 + 比焓”或“压力 + 比熵”",
+            {"pair": [k1, k2], "allowed": MEDIA["air"]["pairs"]},
+        )
+    raise DomainError("PARAM_COMBINATION_UNSUPPORTED", f"干空气不支持参数对 {k1}+{k2}",
+                      {"allowed": MEDIA["air"]["pairs"]})
+
+
 def state_point(medium: str, pair: tuple[str, str], values: dict,
                 p_atm_pa: float = 101325.0, fluid: str | None = None,
                 reference: str = refrigerant.DEFAULT_REFERENCE) -> dict:
@@ -182,6 +208,8 @@ def state_point(medium: str, pair: tuple[str, str], values: dict,
         if pair[1] in ("t", "tw", "tdp"):
             b = b - 273.15
         return moist_air.state_point(pair, a, b, p_pa=p_atm_pa)
+    if medium == "air":
+        return _air_state(pair, values)
     if medium == "refrigerant":
         return _refrigerant_state(fluid or "", pair, values, reference)
     return _water_state(medium, pair, values)

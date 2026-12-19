@@ -59,6 +59,27 @@ def test_moist_air_state_point(capsys):
     assert result["t_k"] == pytest.approx(298.15)
 
 
+def test_air_state_point(capsys):
+    result = _success(
+        capsys, "state", "--medium", "air", "--pair", "p", "t",
+        "--set", "p=101325", "--set", "t=293.15",
+    )
+    assert result["medium"] == "air"
+    assert result["rho_kgm3"] == pytest.approx(1.204, abs=0.002)
+    assert result["mu_pas"] > 0
+    assert result["reference"]["name"]
+
+
+def test_air_unsupported_pair_returns_calculation_error(capsys):
+    """t+h 对干空气病态（近理想气体），不在参数对清单内，由 CLI 的参数对预检拒绝并列出可用组合。"""
+    error = _failure(
+        capsys, 1, "state", "--medium", "air", "--pair", "t", "h",
+        "--set", "t=293.15", "--set", "h=20117.76",
+    )
+    assert error["code"] == "PARAM_COMBINATION_UNSUPPORTED"
+    assert error["detail"]["allowed"] == [["p", "t"], ["p", "h"], ["p", "s"]]
+
+
 def test_steam_saturation_and_table(capsys):
     point = _success(capsys, "steam", "saturation", "--by", "temperature", "--value", "373.15")
     assert point["p_sat_pa"] == pytest.approx(101418, rel=1e-4)

@@ -112,6 +112,19 @@ fs.mkdirSync(OUT, { recursive: true });
   log('state steam cards', await page.locator('#state-results .card').count());
   await page.screenshot({ path: path.join(OUT, '10-state-steam.png'), fullPage: true });
 
+  // 干空气：默认工况 101.325 kPa / 20 ℃，再切 p+h
+  await page.click('#state-media .seg[data-medium="air"]');
+  await page.waitForTimeout(700);
+  log('state air cards', await page.locator('#state-results .card').count());
+  log('state air P input', await page.locator('#state-fields input').first().inputValue());
+  log('state air rho', (await page.locator('#state-results .card', { hasText: '密度' }).first().innerText()).replace(/\s+/g, ' '));
+  await page.selectOption('#state-pair-select', 'p,h');
+  await page.waitForTimeout(700);
+  log('state air T (h=50)', (await page.locator('#state-results .card', { hasText: '温度' }).first().innerText()).replace(/\s+/g, ' '));
+  await page.screenshot({ path: path.join(OUT, '10b-state-air.png'), fullPage: true });
+  await page.click('#state-media .seg[data-medium="steam"]');
+  await page.waitForTimeout(700);
+
   // 单位抽屉：压力改 MPa
   await page.click('#btn-units');
   await page.waitForTimeout(200);

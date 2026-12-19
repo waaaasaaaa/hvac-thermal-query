@@ -2,8 +2,8 @@
 
 输出 docs/校验报告.md。校验分三类：
 1. IAPWS-IF97 官方校验值（权威、独立）；
-2. 制冷剂饱和压力锚点（ASHRAE/NIST 公开表值，人工录入）；
-3. 湿空气 / 风管 / 水系统的解析校核与一致性校核。
+2. 制冷剂饱和压力锚点、干空气参考表锚点（ASHRAE/NIST 及公开教材表值，人工录入）；
+3. 湿空气 / 干空气 / 风管 / 水系统的解析校核与一致性校核。
 
 说明：PRD 要求“每个工质抽查 ≥20 点并与指定教材比对”，教材扫描页属实施计划未决事项 3；
 本脚本先给出可复跑的校验框架与现有锚点，教材到位后向 REFRIGERANT_ANCHORS 追加即可。
@@ -22,7 +22,9 @@ sys.path.insert(0, str(ROOT / "backend"))
 
 import CoolProp.CoolProp as CP  # noqa: E402
 
-from app.core import dataset, duct, local_loss, metadata, moist_air, refrigerant, steam, water_pipe  # noqa: E402
+from app.core import (  # noqa: E402
+    dataset, duct, fluid as fluid_props, local_loss, metadata, moist_air, refrigerant, state, steam, water_pipe,
+)
 
 try:
     from iapws import IAPWS97  # 独立 IF97 实现，仅用于校验
@@ -71,6 +73,37 @@ MOIST_ANCHORS = [
     (25.0, 40.0, 7.880, 45.22, 10.50, 16.00),
     (40.0, 20.0, 9.200, 63.92, 12.90, 20.60),
 ]
+
+# ---------------- 3.1 干空气锚点 ----------------
+# (T K, ρ kg/m³, cp kJ/(kg·K), μ ×10⁻⁷ Pa·s, ν ×10⁻⁶ m²/s, λ ×10⁻³ W/(m·K), α ×10⁻⁶ m²/s, Pr)
+# 出处：Incropera & DeWitt《Fundamentals of Heat and Mass Transfer》Appendix A Table A.4 空气行
+# （2026-12-19 按公开附录 PDF 文字层逐行核对录入；表值 3~4 位有效数字）
+DRY_AIR_ANCHORS = [
+    (200, 1.7458, 1.007, 132.5, 7.590, 18.1, 10.3, 0.737),
+    (250, 1.3947, 1.006, 159.6, 11.44, 22.3, 15.9, 0.720),
+    (300, 1.1614, 1.007, 184.6, 15.89, 26.3, 22.5, 0.707),
+    (350, 0.9950, 1.009, 208.2, 20.92, 30.0, 29.9, 0.700),
+    (400, 0.8711, 1.014, 230.1, 26.41, 33.8, 38.3, 0.690),
+    (450, 0.7740, 1.021, 250.7, 32.39, 37.3, 47.2, 0.686),
+    (500, 0.6964, 1.030, 270.1, 38.79, 40.7, 56.7, 0.684),
+    (600, 0.5804, 1.051, 305.8, 52.69, 46.9, 76.9, 0.685),
+    (800, 0.4354, 1.099, 369.8, 84.93, 57.3, 120, 0.709),
+    (1000, 0.3482, 1.141, 424.4, 121.9, 66.7, 168, 0.726),
+]
+DRY_AIR_P_PA = 100000.0  # 该表密度与 1 bar 对应（300 K 时 1.1614 kg/m³），锚点按 100 kPa 比对
+# 判定线按参考表精度放宽：ρ、cp 4 位有效数字取 0.1%；输运物性 3 位有效数字且取自较早关联式
+DRY_AIR_TOL = {"rho": 0.001, "cp": 0.001, "mu": 0.02, "nu": 0.02, "lambda": 0.03, "alpha": 0.03, "pr": 0.03}
+DRY_AIR_NAMES = {"rho": "密度", "cp": "定压比热", "mu": "动力粘度", "nu": "运动粘度",
+                 "lambda": "导热系数", "alpha": "热扩散率", "pr": "普朗特数"}
+# 高温段（1100~1800 K，cp kJ/(kg·K)、μ ×10⁻⁷ Pa·s、λ ×10⁻³ W/(m·K)）：只作口径说明，不计入判定——
+# 参考表计入 NOₓ 生成、解离等组分变化，定组分干空气状态方程自 1400 K 起 cp、λ 偏差明显增大
+DRY_AIR_HIGH_T = [
+    (1100, 1.159, 449.0, 71.5), (1200, 1.175, 473.0, 76.3), (1300, 1.189, 496.0, 82.0),
+    (1400, 1.207, 530, 91), (1500, 1.230, 557, 100), (1600, 1.248, 584, 106),
+    (1700, 1.267, 611, 113), (1800, 1.286, 637, 120),
+]
+DRY_AIR_PAIR_GRID = [(t_k, p_pa) for t_k in (213.15, 293.15, 473.15, 1273.15)
+                     for p_pa in (60000.0, 101325.0, 800000.0)]  # 12 个状态点
 
 # ---------------- 4. 风管 Swamee-Jain 对照 ----------------
 DUCT_CASES = [
@@ -210,6 +243,28 @@ def pct(dev: float) -> str:
     return f"{dev * 100:+.3f}%"
 
 
+def _exact_si(value: float, exponent: int) -> float:
+    """表列值按十进制还原成 SI（如 208.2×10⁻⁷ → 2.082e-5），避免浮点尾数。"""
+    return float(f"{value:.12g}e{exponent}")
+
+
+def _dry_air_anchor_rows() -> list[tuple]:
+    """干空气锚点逐点结果：(T, 各量计算值 dict, 各量参考值 dict, 各量相对偏差 dict)，单位同锚点表头。"""
+    rows = []
+    for t_k, rho_ref, cp_ref, mu_ref, nu_ref, lambda_ref, alpha_ref, pr_ref in DRY_AIR_ANCHORS:
+        st = state.state_point("air", ("p", "t"), {"p": DRY_AIR_P_PA, "t": t_k})
+        calc = {
+            "rho": st["rho_kgm3"], "cp": st["cp_jkgk"] / 1000, "mu": st["mu_pas"] * 1e7, "nu": st["nu_m2s"] * 1e6,
+            "lambda": st["lambda_wmk"] * 1e3,
+            "alpha": st["lambda_wmk"] / (st["rho_kgm3"] * st["cp_jkgk"]) * 1e6, "pr": st["pr"],
+        }
+        ref = {"rho": rho_ref, "cp": cp_ref, "mu": mu_ref, "nu": nu_ref, "lambda": lambda_ref,
+               "alpha": alpha_ref, "pr": pr_ref}
+        devs = {key: (calc[key] - ref[key]) / ref[key] for key in calc}
+        rows.append((t_k, calc, ref, devs))
+    return rows
+
+
 def main() -> None:
     lines: list[str] = []
     add = lines.append
@@ -341,6 +396,72 @@ def main() -> None:
     add(f"参数对一致性（26 ℃ / 60%）：最大温度偏差 {worst_t:.2e} K，最大含湿量偏差 {worst_w:.2e} kg/kg。")
     add("")
 
+    # ---- 干空气（状态点介质 air） ----
+    add("### 3.2 干空气（状态点介质 air）：参考表锚点与一致性")
+    add("")
+    add("> 锚点为 Incropera & DeWitt《Fundamentals of Heat and Mass Transfer》Appendix A Table A.4 空气行，")
+    add("> 2026-12-19 按公开附录 PDF 文字层逐行核对录入（表值 3~4 位有效数字，密度与 1 bar 对应，故按 100 kPa 比对）；")
+    add(f"> 计算值为状态点计算器 air 介质（CoolProp {ver['coolprop']} 干空气状态方程 + Lemmon & Jacobsen 输运关联式）实时计算。")
+    add("")
+    add("| T (K) | ρ 计算 (kg/m³) | ρ 参考 | 偏差 | cp 计算 (kJ/(kg·K)) | cp 参考 | 偏差 | μ×10⁷ 计算 (Pa·s) | 参考 | 偏差 | "
+        "λ×10³ 计算 (W/(m·K)) | 参考 | 偏差 | Pr 计算 | Pr 参考 |")
+    add("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |")
+    da_max = {key: 0.0 for key in DRY_AIR_TOL}
+    da_rows = _dry_air_anchor_rows()
+    for t_k, calc, ref, devs in da_rows:
+        for key, dev in devs.items():
+            da_max[key] = max(da_max[key], abs(dev))
+        add(f"| {t_k:g} | {calc['rho']:.4f} | {ref['rho']:.4f} | {pct(devs['rho'])} | {calc['cp']:.4f} | {ref['cp']:.4f} | "
+            f"{pct(devs['cp'])} | {calc['mu']:.3f} | {ref['mu']:.3f} | {pct(devs['mu'])} | "
+            f"{calc['lambda']:.3f} | {ref['lambda']:.3f} | {pct(devs['lambda'])} | {calc['pr']:.3f} | {ref['pr']:.3f} |")
+    add("")
+    da_verdict = {key: "通过" if da_max[key] <= DRY_AIR_TOL[key] else "不通过" for key in da_max}
+    add("**锚点结论：** " + "，".join(
+        f"{DRY_AIR_NAMES[key]} {pct(da_max[key])}（{da_verdict[key]}）" for key in da_max) + f"；"
+        f"判定线 ρ、cp 0.1%，输运物性 2%~3%（参考表输运物性仅 3 位有效数字且取自较早关联式，"
+        "不宜按 PRD 的 0.5% 线判定；对现代关联式自身的精度核验需 ASHRAE / NIST 逐点表）。")
+    add("")
+    hi = []
+    for t_k, cp_ref, mu_ref, lambda_ref in DRY_AIR_HIGH_T:
+        st = state.state_point("air", ("p", "t"), {"p": DRY_AIR_P_PA, "t": t_k})
+        hi.append((t_k, st["cp_jkgk"] / 1000 / cp_ref - 1.0, st["lambda_wmk"] * 1e3 / lambda_ref - 1.0))
+    hi_1400 = [row for row in hi if row[0] >= 1400]
+    add(f"高温段口径：1100~1300 K 与参考表偏差仍在上述量级；≥1400 K 参考表计入 NOₓ 生成、解离等组分变化，"
+        f"定组分干空气状态方程的 cp 偏差 {min(r[1] for r in hi_1400):.1%}~{max(r[1] for r in hi_1400):.1%}、"
+        f"导热系数 {min(r[2] for r in hi_1400):.1%}~{max(r[2] for r in hi_1400):.1%}，"
+        "因此状态点对温度高于 1300 K 的工况给出“结果仅供参考”提示。")
+    add("")
+
+    zero = state.state_point("air", ("p", "t"), {"p": 101325.0, "t": 273.15})
+    add(f"基准自检：0 ℃、101.325 kPa 干空气 h = {zero['h_jkg'] / 1000:.1e} kJ/kg、s = {zero['s_jkgk'] / 1000:.1e} kJ/(kg·K)，"
+        f"与湿空气模块“0 ℃ 干空气”焓基准一致；标准状态密度 {zero['rho_kgm3']:.5f} kg/m³（教科书通用值 1.293）。")
+    h_dev = max(
+        abs(state.state_point("air", ("p", "t"), {"p": 101325.0, "t": tc + 273.15})["h_jkg"] - moist_air.enthalpy_jkg(tc, 0.0))
+        for tc in range(-60, 101, 10)
+    )
+    add(f"与湿空气模块同基准：−60~100 ℃ 干空气比焓对湿空气模块干空气焓（1.006 t）的最大偏差 {h_dev / 1000:.3f} kJ/kg"
+        "（湿空气模块焓偏差要求 ≤ 0.5）。")
+    da_worst = 0.0
+    for t_k, p_pa in DRY_AIR_PAIR_GRID:
+        base = state.state_point("air", ("p", "t"), {"p": p_pa, "t": t_k})
+        for short_key, field in (("h", "h_jkg"), ("s", "s_jkgk")):
+            back = state.state_point("air", ("p", short_key), {"p": p_pa, short_key: base[field]})
+            da_worst = max(da_worst, abs(back["t_k"] - t_k))
+    add(f"参数对一致性：{len(DRY_AIR_PAIR_GRID)} 个状态点由 p+t 换成 p+h、p+s 回代，温度最大偏差 {da_worst:.2e} K（FR-101 显示精度内一致）。")
+    ig_rho = ig_mu = 0.0
+    lam_devs = []
+    for tc in range(-60, 201, 20):
+        st = state.state_point("air", ("p", "t"), {"p": 101325.0, "t": tc + 273.15})
+        ref = fluid_props.air_properties(tc, 101325.0)  # main() 内 fluid 已被制冷剂循环变量占用
+        ig_rho = max(ig_rho, abs(ref["rho_kgm3"] / st["rho_kgm3"] - 1.0))
+        ig_mu = max(ig_mu, abs(ref["mu_pas"] / st["mu_pas"] - 1.0))
+        lam_devs.append(ref["lambda_wmk"] / st["lambda_wmk"] - 1.0)
+    add(f"与风管 / 局部阻力所用 `fluid.air_properties`（理想气体 + Sutherland，首屏不依赖物性库）交叉：−60~200 ℃ "
+        f"密度最大偏差 {pct(ig_rho)}、动力粘度 {pct(ig_mu)}；")
+    add(f"该函数的导热系数拟合式偏低 {abs(min(lam_devs)):.1%}~{abs(max(lam_devs)):.1%}（既有口径：其导热系数与 Pr 输出目前未被"
+        "风管 / 局部阻力计算使用，仅 ρ、ν 参与；本次未改动，待决定是否修正）。")
+    add("")
+
     # ---- 风管 ----
     add("## 4. 风管：Colebrook-White 与 Swamee-Jain 显示式对照")
     add("")
@@ -461,6 +582,9 @@ def main() -> None:
     add("- 本报告可随时复跑：`python scripts/validate.py`；各模块对照点 CSV 同步输出到 `docs/validation/`（数值 + 出处，页码待补）。")
     add("- IF97 校验值为官方发布值，属独立权威来源；制冷剂锚点为公开表人工录入，待与用户提供的教材/ASHRAE 扫描页逐行复核。")
     add("- 水/蒸汽 20 点（iapws 独立实现）、湿空气 20 点（HAPropsSI）、风管 20 工况（Swamee-Jain）已完成交叉校核；")
+    add("- 干空气 10 点锚点为 Incropera & DeWitt Appendix A Table A.4 空气行（已按公开附录 PDF 文字层逐行核对；"
+        "参考表输运物性仅 3 位有效数字），≥1400 K 的高温段仅作口径说明；")
+    add("  脚本中的 `DRY_AIR_ANCHORS` 可直接追加数据（如 ASHRAE Fundamentals 干空气物性表），无需改动算法。")
     add("- 制冷剂“每个工质 ≥20 点”的教材逐行比对尚未完成，原因是教材扫描页未提供（实施计划 6.3）；")
     add("  脚本中的 `REFRIGERANT_ANCHORS` 可直接追加数据，无需改动算法。")
     add("- 风管规格、壁厚、管材系列为常用系列录入，发布前需与 GB 50243 等规范原文核对（实施计划 6.5）。")
@@ -474,7 +598,9 @@ def main() -> None:
     print(f"已生成 {OUT}")
     print(f"IF97 max dev {pct(max_dev)}; refrigerant anchors {n_pts} pts, max {pct(worst)}; "
           f"moist air anchors max {m_max_w:.3f} g/kg / {m_max_h:.3f} kJ/kg; "
-          f"moist air cross max {ha_max_h:.3f} kJ/kg / {ha_max_w:.3f} g/kg; duct max {pct(d_max)}; "
+          f"moist air cross max {ha_max_h:.3f} kJ/kg / {ha_max_w:.3f} g/kg; "
+          f"dry air anchors {len(DRY_AIR_ANCHORS)} pts, max rho {pct(da_max['rho'])} / cp {pct(da_max['cp'])} / "
+          f"mu {pct(da_max['mu'])} / lambda {pct(da_max['lambda'])}; duct max {pct(d_max)}; "
           f"water cross max {pct(water_max)}; "
           f"duct fittings {len(DUCT_FITTING_CASES)} pts, max {pct(duct_max)}; "
           f"local-resistance anchors {len(LOCAL_RESISTANCE_ANCHORS)} pts, max {pct(anchor_max)}; "
@@ -543,6 +669,25 @@ def write_csv_files() -> None:
     _write_csv(CSV_DIR / "moist_air_cross_haprops.csv",
                ["t_c", "rh_pct", "h_calc_kjkg", "h_ref_kjkg", "h_dev_kjkg",
                 "w_calc_gkg", "w_ref_gkg", "w_dev_gkg", "source", "page"], rows)
+
+    rows = []
+    for t_k, calc, ref, devs in _dry_air_anchor_rows():
+        rows.append([
+            t_k, DRY_AIR_P_PA,
+            calc["rho"], ref["rho"], devs["rho"] * 100,
+            calc["cp"], ref["cp"], devs["cp"] * 100,
+            calc["mu"] * 1e-7, _exact_si(ref["mu"], -7), devs["mu"] * 100,
+            calc["nu"] * 1e-6, _exact_si(ref["nu"], -6), devs["nu"] * 100,
+            calc["lambda"] * 1e-3, _exact_si(ref["lambda"], -3), devs["lambda"] * 100,
+            calc["alpha"] * 1e-6, _exact_si(ref["alpha"], -6), devs["alpha"] * 100,
+            calc["pr"], ref["pr"], devs["pr"] * 100,
+            "Incropera & DeWitt Appendix A Table A.4 空气行（1 bar；按公开附录 PDF 文字层逐行核对录入）", "911",
+        ])
+    _write_csv(CSV_DIR / "dry_air.csv",
+               ["t_k", "p_pa", "rho_calc_kgm3", "rho_ref_kgm3", "rho_dev_pct", "cp_calc_kjkgk", "cp_ref_kjkgk",
+                "cp_dev_pct", "mu_calc_pas", "mu_ref_pas", "mu_dev_pct", "nu_calc_m2s", "nu_ref_m2s", "nu_dev_pct",
+                "lambda_calc_wmk", "lambda_ref_wmk", "lambda_dev_pct", "alpha_calc_m2s", "alpha_ref_m2s",
+                "alpha_dev_pct", "pr_calc", "pr_ref", "pr_dev_pct", "source", "page"], rows)
 
     rows = []
     for q_h, d, k_mm in DUCT_CASES:

@@ -15,11 +15,12 @@ class UnitConvertRequest(BaseModel):
 
 
 class StatePointRequest(BaseModel):
-    medium: Literal["moist_air", "refrigerant", "water", "steam"]
+    medium: Literal["moist_air", "air", "refrigerant", "water", "steam"]
     pair: tuple[str, str]
     values: dict[str, float] = Field(
         ...,
-        description="短键参数值，SI：温度 K、压力 Pa、比焓 J/kg、比熵 J/(kg·K)、含湿量 kg/kg、相对湿度 %、干度 -",
+        description="短键参数值，SI：温度 K、压力 Pa、比焓 J/kg、比熵 J/(kg·K)、含湿量 kg/kg、相对湿度 %、干度 -"
+                    "；介质 air 的比焓、比熵以 0 ℃、101325 Pa 干空气为零点",
     )
     fluid: str | None = None
     reference: str = "IIR"

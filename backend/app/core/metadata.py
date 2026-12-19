@@ -28,6 +28,9 @@ QUANTITY_LABELS = {
     "volume": "体积",
     "area": "面积",
     "density": "密度",
+    "dynamic_viscosity": "动力粘度",
+    "kinematic_viscosity": "运动粘度",
+    "thermal_conductivity": "导热系数",
 }
 DEFAULT_UNITS = {
     "pressure": "kPa",
@@ -47,6 +50,9 @@ DEFAULT_UNITS = {
     "volume": "m3",
     "area": "m2",
     "density": "kg/m3",
+    "dynamic_viscosity": "uPa*s",
+    "kinematic_viscosity": "mm2/s",
+    "thermal_conductivity": "W/(m*K)",
 }
 
 DEFAULTS = {
@@ -234,6 +240,7 @@ def meta() -> dict:
             "制冷剂：CoolProp 8.1.0（REFPROP/ASHRAE 数据源）",
             "水 / 水蒸气：IAPWS-IF97",
             "湿空气：ASHRAE Fundamentals 模型 + Hyland-Wexler",
+            "干空气：CoolProp Air（Lemmon 状态方程 + Lemmon & Jacobsen 输运关联式）",
             "风管 / 水管：Darcy-Weisbach + Colebrook-White",
             f"工程数据版本：{dataset.data_version()}",
         ],

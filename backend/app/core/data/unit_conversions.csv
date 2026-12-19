@@ -49,3 +49,19 @@ entropy_specific,kJ/(kg·K),kJ/(kg·K),1000,0,
 entropy_specific,kcal/(kg·K),kcal/(kg·K),4186.8,0,
 percent,%,%,1,0,相对湿度
 fraction,-,-,1,0,干度 / 无量纲
+dynamic_viscosity,Pa*s,Pa·s,1,0,SI 基本单位
+dynamic_viscosity,mPa*s,mPa·s,0.001,0,
+dynamic_viscosity,uPa*s,μPa·s,0.000001,0,
+dynamic_viscosity,cP,cP,0.001,0,1 cP = 1 mPa·s
+dynamic_viscosity,P,P,0.1,0,泊；1 P = 100 cP
+dynamic_viscosity,kgf*s/m2,kgf·s/m²,9.80665,0,工程单位
+kinematic_viscosity,m2/s,m²/s,1,0,SI 基本单位
+kinematic_viscosity,mm2/s,mm²/s,0.000001,0,
+kinematic_viscosity,cSt,cSt,0.000001,0,1 cSt = 1 mm²/s
+kinematic_viscosity,cm2/s,cm²/s,0.0001,0,斯；1 St = 100 cSt
+kinematic_viscosity,m2/h,m²/h,0.0002777777777777778,0,
+thermal_conductivity,W/(m*K),W/(m·K),1,0,SI 基本单位
+thermal_conductivity,kW/(m*K),kW/(m·K),1000,0,
+thermal_conductivity,kcal/(h*m*C),kcal/(h·m·℃),1.163,0,
+thermal_conductivity,BTU/(h*ft*F),Btu/(h·ft·℉),1.730735,0,
+thermal_conductivity,W/(cm*K),W/(cm·K),100,0,
