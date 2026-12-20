@@ -153,6 +153,41 @@ def test_duct_friction(client):
     assert r.json()["rm_pam"] == pytest.approx(1.2278, abs=0.01)
 
 
+def test_duct_segment(client):
+    r = client.post("/api/v1/duct/segment", json={
+        "q_m3s": 2.7777778, "d_m": 0.63, "length_m": 30,
+    })
+    assert r.status_code == 200
+    body = r.json()
+    assert body["rm_pam"] == pytest.approx(1.2278, abs=0.01)
+    assert body["friction_pa"] == pytest.approx(body["rm_pam"] * 30, rel=1e-12)
+    assert body["versions"]
+
+
+def test_duct_segment_rect(client):
+    r = client.post("/api/v1/duct/segment", json={
+        "shape": "rect", "a_m": 1.0, "b_m": 0.5, "q_m3s": 2.7777778, "length_m": 10,
+    })
+    assert r.status_code == 200
+    body = r.json()
+    assert body["dv_m"] == pytest.approx(2 * 1.0 * 0.5 / 1.5)
+    assert body["friction_pa"] == pytest.approx(body["rm_pam"] * 10, rel=1e-12)
+    assert body["versions"]
+
+
+def test_duct_segment_errors(client):
+    r = client.post("/api/v1/duct/segment", json={"q_m3s": 2.7777778, "d_m": 0.63})
+    assert r.status_code == 422
+    body = r.json()
+    assert body["code"] == "LENGTH_REQUIRED"
+    assert body["message"]
+    assert "detail" in body
+
+    r = client.post("/api/v1/duct/segment", json={"q_m3s": 2.7777778, "d_m": 0.63, "length_m": 0})
+    assert r.status_code == 422
+    assert r.json()["code"] == "LENGTH_NONPOSITIVE"
+
+
 def test_water_flow(client):
     r = client.post("/api/v1/water/flow", json={"q_kw": 100, "dt_k": 5, "usage": "chilled"})
     assert r.status_code == 200
@@ -193,7 +228,7 @@ def test_openapi_covers_all_routes(client):
         "/api/v1/health", "/api/v1/meta", "/api/v1/state/point",
         "/api/v1/refrigerant/saturation", "/api/v1/refrigerant/superheated",
         "/api/v1/refrigerant/two_phase", "/api/v1/refrigerant/pt_table",
-        "/api/v1/duct/size", "/api/v1/duct/friction",
+        "/api/v1/duct/size", "/api/v1/duct/friction", "/api/v1/duct/segment",
         "/api/v1/water/flow", "/api/v1/water/pipe",
         "/api/v1/steam/saturation", "/api/v1/units/convert",
         "/api/v1/lifecycle", "/api/v1/lifecycle/stream", "/api/v1/lifecycle/leave",

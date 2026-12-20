@@ -490,10 +490,13 @@ function initDuctPanel() {
   const section = $('#panel-duct');
   const errors = $('#duct-errors');
   const fricErrors = $('#fric-errors');
+  const segErrors = $('#seg-errors');
   const results = $('#duct-results');
   const fricResults = $('#fric-results');
+  const segResults = $('#seg-results');
   const exportBar = $('#duct-export');
   const fricExport = $('#fric-export');
+  const segExport = $('#seg-export');
 
   fillUnits($('#duct-q-unit'), 'flow_volume');
   fillUnits($('#duct-v-unit'), 'velocity');
@@ -504,7 +507,13 @@ function initDuctPanel() {
   fillUnits($('#fric-rm-unit'), 'resistance_per_length');
   fillUnits($('#fric-a-unit'), 'length');
   fillUnits($('#fric-b-unit'), 'length');
-  for (const id of ['duct', 'fric']) {
+  fillUnits($('#seg-q-unit'), 'flow_volume');
+  fillUnits($('#seg-v-unit'), 'velocity');
+  fillUnits($('#seg-d-unit'), 'length');
+  fillUnits($('#seg-a-unit'), 'length');
+  fillUnits($('#seg-b-unit'), 'length');
+  fillUnits($('#seg-l-unit'), 'length', 'm');
+  for (const id of ['duct', 'fric', 'seg']) {
     fillUnits($(`#${id}-t-unit`), 'temperature');
     fillUnits($(`#${id}-p-unit`), 'pressure');
     fillUnits($(`#${id}-k-unit`), 'length');
@@ -513,7 +522,7 @@ function initDuctPanel() {
   }
 
   for (const mat of META.duct.materials) {
-    for (const id of ['#duct-material', '#fric-material']) {
+    for (const id of ['#duct-material', '#fric-material', '#seg-material']) {
       const o = el('option', null, mat);
       o.value = mat;
       $(id).append(o);
@@ -521,6 +530,7 @@ function initDuctPanel() {
   }
   $('#duct-material').value = META.duct.materials[0] || '镀锌钢板';
   $('#fric-material').value = META.duct.materials[0] || '镀锌钢板';
+  $('#seg-material').value = META.duct.materials[0] || '镀锌钢板';
 
   const ductMode = { mode: 'size' };
   $$('#duct-mode .seg').forEach((b) => b.addEventListener('click', () => {
@@ -528,6 +538,7 @@ function initDuctPanel() {
     $$('#duct-mode .seg').forEach((x) => x.classList.toggle('active', x === b));
     $('#duct-size-pane').hidden = ductMode.mode !== 'size';
     $('#duct-friction-pane').hidden = ductMode.mode !== 'friction';
+    $('#duct-segment-pane').hidden = ductMode.mode !== 'segment';
     refresh();
   }));
 
@@ -542,6 +553,14 @@ function initDuctPanel() {
     const rect = $('#fric-shape').value === 'rect';
     $('#fric-a-wrap').hidden = !rect;
     $('#fric-b-wrap').hidden = !rect;
+    refresh();
+  });
+
+  $('#seg-shape').addEventListener('change', () => {
+    const rect = $('#seg-shape').value === 'rect';
+    $('#seg-d-wrap').hidden = rect;
+    $('#seg-a-wrap').hidden = !rect;
+    $('#seg-b-wrap').hidden = !rect;
     refresh();
   });
 
@@ -678,9 +697,64 @@ function initDuctPanel() {
     setExport(fricExport, { title: '风管比摩阻', rows: baseRows(items) });
   }
 
+  async function refreshSegment() {
+    const shape = $('#seg-shape').value;
+    const q = numValue('#seg-q', '#seg-q-unit', 'flow_volume');
+    const v = numValue('#seg-v', '#seg-v-unit', 'velocity');
+    const l = numValue('#seg-l', '#seg-l-unit', 'length');
+    const d = numValue('#seg-d', '#seg-d-unit', 'length');
+    const a = numValue('#seg-a', '#seg-a-unit', 'length');
+    const b = numValue('#seg-b', '#seg-b-unit', 'length');
+    if (l === null) return;
+    if (q === null && v === null) return;
+    if (shape === 'rect') {
+      if (a === null || b === null) return;
+    } else if (d === null) {
+      return;
+    }
+    try {
+      const res = await api.post('/duct/segment', {
+        shape, q_m3s: q ?? undefined, v_mps: v ?? undefined, d_m: d ?? undefined,
+        a_m: a ?? undefined, b_m: b ?? undefined, length_m: l,
+        material: $('#seg-material').value,
+        ...airContext('seg'),
+      });
+      clearError(segErrors);
+      renderSegment(res);
+    } catch (err) {
+      showError(segErrors, err);
+    }
+  }
+
+  function renderSegment(res) {
+    const items = [
+      { label: '风量 Q', v: res.q_m3s, quantity: 'flow_volume', emphasis: true },
+      { label: '风速 v', v: res.v_mps, quantity: 'velocity', emphasis: true },
+      { label: '管径 d / Dv', v: res.d_m, quantity: 'length', emphasis: true },
+      { label: '比摩阻 Rm', v: res.rm_pam, quantity: 'resistance_per_length' },
+      { label: '管段长度 L', v: res.length_m, quantity: 'length' },
+      { label: '沿程阻力 ΔPy', v: res.friction_pa, unit: 'Pa', emphasis: true },
+      { label: '雷诺数 Re', v: res.re },
+      { label: '沿程阻力系数 λ', v: res.lambda },
+      { label: '截面积', v: res.area_m2, unit: 'm²' },
+    ];
+    if (res.shape === 'rect') {
+      items.push({ label: '流量当量直径 DL', v: res.dl_m, quantity: 'length' });
+    }
+    renderResult(segResults, {
+      mediumLabel: res.shape === 'round' ? '圆形风管' : '矩形风管',
+      source: res.source,
+      warnings: res.warnings || [],
+      items,
+      note: res.shape === 'rect' ? '矩形管阻力按流速当量直径 Dv 计算；DL 仅用于流量换算。' : '',
+    });
+    setExport(segExport, { title: '风管沿程阻力', rows: baseRows(items) });
+  }
+
   function refresh() {
     if (ductMode.mode === 'size') refreshSize();
-    else refreshFriction();
+    else if (ductMode.mode === 'friction') refreshFriction();
+    else refreshSegment();
   }
 
   section.addEventListener('input', debounce(refresh, 250));

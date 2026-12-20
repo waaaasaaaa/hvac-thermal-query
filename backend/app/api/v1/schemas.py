@@ -99,6 +99,21 @@ class DuctFrictionRequest(BaseModel):
     roughness_mm: float | None = None
 
 
+class DuctSegmentRequest(BaseModel):
+    q_m3s: float | None = Field(None, description="风量 m3/s；与 v_mps 给定恰好一个")
+    v_mps: float | None = Field(None, description="风速 m/s；与 q_m3s 给定恰好一个")
+    shape: Literal["round", "rect"] = "round"
+    d_m: float | None = Field(None, description="圆管管径 m（round 必填）")
+    a_m: float | None = Field(None, description="矩形截面边长 a m（rect 必填）")
+    b_m: float | None = Field(None, description="矩形截面边长 b m（rect 必填）")
+    length_m: float | None = Field(None, description="管段长度 m，必填且 > 0")
+    material: str = "镀锌钢板"
+    t_k: float = 293.15
+    p_pa: float = 101325.0
+    roughness_mm: float | None = None
+    rho_kgm3: float | None = Field(None, description="直接指定密度 kg/m3；缺省按空气物性计算")
+
+
 class WaterFlowRequest(BaseModel):
     q_kw: float | None = None
     g_m3h: float | None = None

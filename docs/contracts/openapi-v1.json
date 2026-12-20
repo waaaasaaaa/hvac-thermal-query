@@ -3,7 +3,7 @@
   "info": {
     "title": "暖通热力参数查询 API",
     "description": "本地离线暖通热力参数查询工具。入参出参一律 SI 基本单位；失败统一返回 HTTP 422 与 {code, message, detail}。",
-    "version": "1.0.0"
+    "version": "2.1.0"
   },
   "paths": {
     "/api/v1/health": {
@@ -446,6 +446,46 @@
         }
       }
     },
+    "/api/v1/duct/segment": {
+      "post": {
+        "summary": "风管沿程阻力 ΔPy = Rm·L（FR-406）",
+        "operationId": "duct_segment_api_v1_duct_segment_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DuctSegmentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Duct Segment Api V1 Duct Segment Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/water/flow": {
       "post": {
         "summary": "冷热量—水流量—温差换算（FR-502）",
@@ -600,6 +640,46 @@
                   "type": "object",
                   "additionalProperties": true,
                   "title": "Response Water Properties Get Api V1 Water Properties Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/localresistance/solve": {
+      "post": {
+        "summary": "局部阻力计算（公式推导构件 + 08K106 排气罩 + 附录5 风道管件）",
+        "operationId": "local_resistance_solve_api_v1_localresistance_solve_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LocalResistanceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Local Resistance Solve Api V1 Localresistance Solve Post"
                 }
               }
             }
@@ -1180,6 +1260,131 @@
         "type": "object",
         "title": "DuctFrictionRequest"
       },
+      "DuctSegmentRequest": {
+        "properties": {
+          "q_m3s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Q M3S",
+            "description": "风量 m3/s；与 v_mps 给定恰好一个"
+          },
+          "v_mps": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "V Mps",
+            "description": "风速 m/s；与 q_m3s 给定恰好一个"
+          },
+          "shape": {
+            "type": "string",
+            "enum": [
+              "round",
+              "rect"
+            ],
+            "title": "Shape",
+            "default": "round"
+          },
+          "d_m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "D M",
+            "description": "圆管管径 m（round 必填）"
+          },
+          "a_m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "A M",
+            "description": "矩形截面边长 a m（rect 必填）"
+          },
+          "b_m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "B M",
+            "description": "矩形截面边长 b m（rect 必填）"
+          },
+          "length_m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Length M",
+            "description": "管段长度 m，必填且 > 0"
+          },
+          "material": {
+            "type": "string",
+            "title": "Material",
+            "default": "镀锌钢板"
+          },
+          "t_k": {
+            "type": "number",
+            "title": "T K",
+            "default": 293.15
+          },
+          "p_pa": {
+            "type": "number",
+            "title": "P Pa",
+            "default": 101325.0
+          },
+          "roughness_mm": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Roughness Mm"
+          },
+          "rho_kgm3": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rho Kgm3",
+            "description": "直接指定密度 kg/m3；缺省按空气物性计算"
+          }
+        },
+        "type": "object",
+        "title": "DuctSegmentRequest"
+      },
       "DuctSizeRequest": {
         "properties": {
           "q_m3s": {
@@ -1295,6 +1500,322 @@
           "close_on_leave"
         ],
         "title": "LifecyclePolicyRequest"
+      },
+      "LocalResistanceRequest": {
+        "properties": {
+          "fitting": {
+            "type": "string",
+            "enum": [
+              "sudden_expansion",
+              "sudden_contraction",
+              "gradual_expansion",
+              "gradual_contraction",
+              "custom",
+              "exhaust_hood",
+              "duct_fitting"
+            ],
+            "title": "Fitting"
+          },
+          "medium": {
+            "type": "string",
+            "enum": [
+              "air",
+              "water"
+            ],
+            "title": "Medium",
+            "default": "air"
+          },
+          "hood_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hood Id",
+            "description": "exhaust_hood：08K106 排气罩编号，取值见 GET /meta 的 exhaust_hoods 目录"
+          },
+          "fitting_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fitting Id",
+            "description": "duct_fitting：《通风工程》附录5 风道管件编号，取值见 GET /meta 的 duct_fittings 目录"
+          },
+          "fitting_spec": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fitting Spec",
+            "description": "duct_fitting：规格全串（进风/排风/圆形/矩形/No2（α=90°）等），精确匹配；多规格条目必填（可选值见目录），缺省仅匹配无规格行"
+          },
+          "fitting_params": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "number"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fitting Params",
+            "description": "duct_fitting：参数轴取值，如 {\"h_d0\": 0.5}，精确匹配不插值；参数名与允许值见目录 params（∞、范围等标签列仅可人工查表）"
+          },
+          "shape": {
+            "type": "string",
+            "enum": [
+              "round",
+              "rect"
+            ],
+            "title": "Shape",
+            "description": "exhaust_hood 基准断面形状（q_m3s 输入时必填，v_mps 输入可省）",
+            "default": "round"
+          },
+          "d_m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "D M",
+            "description": "exhaust_hood 基准断面直径 m（round）"
+          },
+          "a_m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "A M",
+            "description": "exhaust_hood 基准断面边长 a m（rect）"
+          },
+          "b_m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "B M",
+            "description": "exhaust_hood 基准断面边长 b m（rect）"
+          },
+          "q_m3s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Q M3S",
+            "description": "体积流量 m3/s；与 v_mps 给定恰好一个"
+          },
+          "v_mps": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "V Mps",
+            "description": "动压基准断面风速 m/s；给出后反推 Q"
+          },
+          "shape1": {
+            "type": "string",
+            "enum": [
+              "round",
+              "rect"
+            ],
+            "title": "Shape1",
+            "default": "round"
+          },
+          "d1_m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "D1 M"
+          },
+          "a1_m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "A1 M"
+          },
+          "b1_m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "B1 M"
+          },
+          "shape2": {
+            "type": "string",
+            "enum": [
+              "round",
+              "rect"
+            ],
+            "title": "Shape2",
+            "default": "round"
+          },
+          "d2_m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "D2 M"
+          },
+          "a2_m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "A2 M"
+          },
+          "b2_m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "B2 M"
+          },
+          "sigma": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sigma",
+            "description": "突然缩小缩脉收缩系数，(0, 1]，缺省 0.62（锐缘经验常数）"
+          },
+          "k": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "K",
+            "description": "渐扩/渐缩管系数 K，必填、无默认值，按手册按扩张角取值"
+          },
+          "zeta": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Zeta",
+            "description": "custom 直接给定的局部阻力系数，必填"
+          },
+          "ref_section": {
+            "type": "string",
+            "enum": [
+              "section1",
+              "section2"
+            ],
+            "title": "Ref Section",
+            "description": "custom 动压基准断面；内置构件按公式自动确定",
+            "default": "section1"
+          },
+          "source_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Note",
+            "description": "custom 出处备注，必填"
+          },
+          "rho_kgm3": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rho Kgm3",
+            "description": "直接指定密度 kg/m3；缺省按 medium 物性计算"
+          },
+          "t_k": {
+            "type": "number",
+            "title": "T K",
+            "default": 293.15
+          },
+          "p_pa": {
+            "type": "number",
+            "title": "P Pa",
+            "default": 101325.0
+          }
+        },
+        "type": "object",
+        "required": [
+          "fitting"
+        ],
+        "title": "LocalResistanceRequest"
       },
       "MoistAirReverseRequest": {
         "properties": {

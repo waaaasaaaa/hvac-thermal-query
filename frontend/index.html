@@ -127,12 +127,13 @@
         <div class="panel-head">
           <span class="eyebrow">暖通工程计算</span>
           <h2>风系统</h2>
-          <p class="hint">按风速或比摩阻吸附标准规格；也可由三量反查（风量、风速、管径、比摩阻任选两个）。</p>
+          <p class="hint">按风速或比摩阻吸附标准规格；也可由三量反查（风量、风速、管径、比摩阻任选两个）；或按管段长度计算沿程阻力 ΔPy = Rm·L。</p>
         </div>
         <div class="toolbar">
           <div class="segmented" id="duct-mode">
             <button class="seg active" data-mode="size" type="button">规格选型</button>
             <button class="seg" data-mode="friction" type="button">比摩阻 / 反查</button>
+            <button class="seg" data-mode="segment" type="button">沿程阻力</button>
           </div>
         </div>
 
@@ -197,6 +198,26 @@
           <div class="errors" id="fric-errors" aria-live="polite"></div>
           <div class="results" id="fric-results"></div>
           <div class="export-bar" id="fric-export"></div>
+        </div>
+
+        <div id="duct-segment-pane" hidden>
+          <p class="hint">给定风管截面、材质与管段长度 L，输出比摩阻 Rm 与沿程压损 ΔPy = Rm·L。风量 Q 与风速 v 二选一；矩形管按流速当量直径 Dv 计算。</p>
+          <div class="fields">
+            <label class="field"><span>形状</span><select id="seg-shape"><option value="round">圆形</option><option value="rect">矩形</option></select></label>
+            <label class="field"><span>风量 Q</span><span class="input-unit"><input id="seg-q" type="number" step="any" placeholder="与风速二选一"><select id="seg-q-unit"></select></span></label>
+            <label class="field"><span>风速 v</span><span class="input-unit"><input id="seg-v" type="number" step="any" placeholder="与风量二选一"><select id="seg-v-unit"></select></span></label>
+            <label class="field" id="seg-d-wrap"><span>管径 d</span><span class="input-unit"><input id="seg-d" type="number" step="any"><select id="seg-d-unit"></select></span></label>
+            <label class="field" id="seg-a-wrap" hidden><span>截面 a</span><span class="input-unit"><input id="seg-a" type="number" step="any"><select id="seg-a-unit"></select></span></label>
+            <label class="field" id="seg-b-wrap" hidden><span>截面 b</span><span class="input-unit"><input id="seg-b" type="number" step="any"><select id="seg-b-unit"></select></span></label>
+            <label class="field"><span>管段长度 L</span><span class="input-unit"><input id="seg-l" type="number" step="any" placeholder="例如 30"><select id="seg-l-unit"></select></span></label>
+            <label class="field"><span>材质</span><select id="seg-material"></select></label>
+            <label class="field"><span>空气温度</span><span class="input-unit"><input id="seg-t" type="number" step="any"><select id="seg-t-unit"></select></span></label>
+            <label class="field"><span>大气压</span><span class="input-unit"><input id="seg-p" type="number" step="any"><select id="seg-p-unit"></select></span></label>
+            <label class="field"><span>绝对粗糙度（可选）</span><span class="input-unit"><input id="seg-k" type="number" step="any" placeholder="留空按材质"><select id="seg-k-unit"></select></span></label>
+          </div>
+          <div class="errors" id="seg-errors" aria-live="polite"></div>
+          <div class="results" id="seg-results"></div>
+          <div class="export-bar" id="seg-export"></div>
         </div>
       </section>
 

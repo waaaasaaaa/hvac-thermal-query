@@ -183,6 +183,83 @@ def size_duct(
     }
 
 
+def duct_segment(
+    q_m3s: float | None = None,
+    v_mps: float | None = None,
+    d_m: float | None = None,
+    shape: str = "round",
+    a_m: float | None = None,
+    b_m: float | None = None,
+    length_m: float | None = None,
+    material: str = "镀锌钢板",
+    t_c: float = 20.0,
+    p_pa: float = 101325.0,
+    roughness_mm: float | None = None,
+    rho_kgm3: float | None = None,
+) -> dict:
+    """管段沿程阻力（FR-406）：ΔPy = Rm·L，矩形按流速当量直径 Dv。"""
+    require(shape in SHAPES, "DUCT_SHAPE_INVALID", "风管形状应为 round 或 rect")
+    require(length_m is not None, "LENGTH_REQUIRED", "请给定管段长度 length_m")
+    require(length_m > 0, "LENGTH_NONPOSITIVE", "管段长度必须大于 0")
+    require((q_m3s is None) != (v_mps is None), "INPUT_PAIR_REQUIRED",
+            "请给定风量 q_m3s 或风速 v_mps 中的恰好一个")
+    if q_m3s is not None:
+        require(q_m3s > 0, "FLOW_NONPOSITIVE", "风量必须大于 0")
+    if v_mps is not None:
+        require(v_mps > 0, "VELOCITY_NONPOSITIVE", "风速必须大于 0")
+
+    air = air_properties(t_c, p_pa)
+    warnings: list[str] = []
+    if rho_kgm3 is not None:
+        require(rho_kgm3 > 0, "RHO_NONPOSITIVE", "密度必须大于 0")
+        rho, rho_source = rho_kgm3, "用户指定"
+        warnings.append("密度为用户指定值，未使用介质物性模型")
+    else:
+        rho, rho_source = air["rho_kgm3"], "core.fluid.air_properties（理想气体）"
+    nu = air["mu_pas"] / rho
+    rough = _material_roughness(material) if roughness_mm is None else roughness_mm / 1000.0
+
+    if shape == "round":
+        require(d_m is not None, "DIAMETER_REQUIRED", "圆形管需给定管径 d_m")
+        require(d_m > 0, "DIAMETER_NONPOSITIVE", "管径必须大于 0")
+        q = q_m3s if q_m3s is not None else v_mps * math.pi * d_m * d_m / 4.0
+        geo = _round_geometry(d_m, q, rho, nu, rough)
+    else:
+        require(a_m is not None and b_m is not None and a_m > 0 and b_m > 0,
+                "RECT_DIMENSIONS_REQUIRED", "矩形管需给定 a_m 与 b_m（> 0）")
+        long_side, short_side = max(a_m, b_m), min(a_m, b_m)
+        q = q_m3s if q_m3s is not None else v_mps * long_side * short_side
+        geo = _rect_geometry(long_side, short_side, q, rho, nu, rough)
+
+    result = {
+        "shape": shape,
+        "q_m3s": q,
+        "v_mps": geo["v_mps"],
+        "d_m": geo["d_m"],
+        "dv_m": geo["d_m"],
+        "area_m2": geo["area_m2"],
+        "length_m": length_m,
+        "re": geo["re"],
+        "lambda": geo["lambda"],
+        "rm_pam": geo["rm_pam"],
+        "friction_pa": geo["rm_pam"] * length_m,
+    }
+    if shape == "rect":
+        result.update({"a_m": geo["a_m"], "b_m": geo["b_m"], "dl_m": geo["dl_m"]})
+    result.update({
+        "air": {**air, "rho_kgm3": rho, "nu_m2s": nu, "rho_source": rho_source},
+        "settings": {
+            "material": material,
+            "roughness_mm": rough * 1000.0,
+            "t_k": t_c + 273.15,
+            "p_pa": p_pa,
+        },
+        "warnings": warnings,
+        "source": SOURCE_DUCT,
+    })
+    return result
+
+
 def duct_friction(
     q_m3s: float | None = None,
     v_mps: float | None = None,

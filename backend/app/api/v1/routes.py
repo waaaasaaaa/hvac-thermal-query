@@ -105,6 +105,14 @@ def duct_friction(req: schemas.DuctFrictionRequest) -> dict:
     ))
 
 
+@router.post("/duct/segment", summary="风管沿程阻力 ΔPy = Rm·L（FR-406）")
+def duct_segment(req: schemas.DuctSegmentRequest) -> dict:
+    return _with_meta(duct.duct_segment(
+        req.q_m3s, req.v_mps, req.d_m, req.shape, req.a_m, req.b_m, req.length_m,
+        req.material, req.t_k - 273.15, req.p_pa, req.roughness_mm, req.rho_kgm3,
+    ))
+
+
 @router.post("/water/flow", summary="冷热量—水流量—温差换算（FR-502）")
 def water_flow(req: schemas.WaterFlowRequest) -> dict:
     return _with_meta(water_pipe.heat_flow_conversion(

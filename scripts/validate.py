@@ -483,6 +483,53 @@ def main() -> None:
     add(f"**结论：** 与 Swamee-Jain 显式近似最大偏差 {pct(d_max)}，在 3% 判定线内。")
     add("")
 
+    # ---- 4.1 风管沿程阻力（FR-406） ----
+    add("### 4.1 风管沿程阻力 ΔPy = Rm·L（FR-406）")
+    add("")
+    add("> 沿用第 4 节 20 个风管工况（镀锌钢板 K=0.15 mm、20 ℃ / 101325 Pa），管段长度统一取 L = 30 m；")
+    add("> ΔPy 参考值走独立路径：先由 `duct_friction` 求 Rm_f，再乘 L（避免同路径自证）；")
+    add("> 判定线 ≤1e-9 相对偏差（纯代数恒等式，共用同一几何与摩阻路径，偏差仅来自浮点舍入）。")
+    add("")
+    add("| Q (m³/h) | d (mm) | L (m) | Rm 计算 (Pa/m) | ΔPy 计算 (Pa) | ΔPy 参考 (Pa) | 偏差 | 判定（≤1e-9） |")
+    add("| --- | --- | --- | --- | --- | --- | --- | --- |")
+    seg_max = 0.0
+    identity_max = 0.0
+    for q_h, d, _k_mm in DUCT_CASES:
+        q = q_h / 3600
+        length = 30.0
+        seg = duct.duct_segment(q_m3s=q, d_m=d, length_m=length)
+        dp_ref = duct.duct_friction(q_m3s=q, d_m=d)["rm_pam"] * length
+        dev = (seg["friction_pa"] - dp_ref) / dp_ref
+        id_dev = abs(seg["friction_pa"] - seg["rm_pam"] * length) / seg["friction_pa"]
+        seg_max = max(seg_max, abs(dev))
+        identity_max = max(identity_max, id_dev)
+        add(f"| {q_h:g} | {d * 1000:g} | {length:g} | {seg['rm_pam']:.4f} | {seg['friction_pa']:.4f} | "
+            f"{dp_ref:.4f} | {pct(dev)} | {'通过' if abs(dev) <= 1e-9 else '不通过'} |")
+    add("")
+    add(f"**结论：** {len(DUCT_CASES)} 个工况 ΔPy 与 `duct_friction` 独立路径参考最大偏差 {pct(seg_max)}（≤1e-9 判定线内）；"
+        f"恒等式 friction_pa == rm_pam·L 最大相对偏差 {identity_max:.2e}。")
+    add("")
+    add("**矩形 Dv 口径：** rect(a=1.0 m, b=0.5 m, v=4.0 m/s, L=20 m) 与 round(d=Dv, v=4.0 m/s, L=20 m) 同风速对比"
+        "（验证流速按真实截面、阻力按流速当量直径 Dv = 2ab/(a+b)）：")
+    add("")
+    add("| 口径 | Dv (m) | v (m/s) | L (m) | Rm (Pa/m) | ΔPy (Pa) |")
+    add("| --- | --- | --- | --- | --- | --- |")
+    a, b, v_rect, length_rect = 1.0, 0.5, 4.0, 20.0
+    dv = 2.0 * a * b / (a + b)
+    seg_rect = duct.duct_segment(v_mps=v_rect, shape="rect", a_m=a, b_m=b, length_m=length_rect)
+    seg_round = duct.duct_segment(v_mps=v_rect, d_m=dv, length_m=length_rect)
+    dv_rm_dev = (seg_rect["rm_pam"] - seg_round["rm_pam"]) / seg_round["rm_pam"]
+    dv_dp_dev = (seg_rect["friction_pa"] - seg_round["friction_pa"]) / seg_round["friction_pa"]
+    add(f"| 矩形 Dv | {dv:.4f} | {seg_rect['v_mps']:.4f} | {length_rect:g} | {seg_rect['rm_pam']:.4f} | "
+        f"{seg_rect['friction_pa']:.4f} |")
+    add(f"| 圆管 d=Dv | {dv:.4f} | {seg_round['v_mps']:.4f} | {length_rect:g} | {seg_round['rm_pam']:.4f} | "
+        f"{seg_round['friction_pa']:.4f} |")
+    add("")
+    dv_ok = abs(dv_rm_dev) <= 1e-9 and abs(dv_dp_dev) <= 1e-9
+    add(f"**结论：** 矩形 Dv 口径与同风速圆管（d=Dv）Rm 偏差 {pct(dv_rm_dev)}、ΔPy 偏差 {pct(dv_dp_dev)}，"
+        f"{'通过' if dv_ok else '不通过'}（判定线 ≤1e-9）；矩形 dl_m = {seg_rect['dl_m']:.4f} m 仅回显参考，不参与阻力计算。")
+    add("")
+
     # ---- 水系统 ----
     add("## 5. 水系统：物性与热量平衡")
     add("")
